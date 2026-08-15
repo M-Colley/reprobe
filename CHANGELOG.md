@@ -24,6 +24,9 @@ Regression tests are in `tests/unit/test_review_2026_12.py` unless named otherwi
   PyPI.
 - `Pipfile`, `setup.py`, `poetry.lock` and similar files were ignored without a
   word. `binder/requirements.txt` is now installed; the others are named.
+- An R package whose attach hook fails (`.onAttach failed`) is installed. The report
+  now says so. The model had advised to update the package, three times across the
+  benchmark. The fix was written in August and never merged (`test_known_failures.py`).
 - The LLM guard rejected words that end in "nc " ("Acme Inc revenue"), and
   `1,234`, `−0.53` and `0.5-0.7` were not found in the run's output.
 
