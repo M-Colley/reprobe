@@ -173,6 +173,10 @@ _PY_IMPORT_TO_DIST = {
     "docx": "python-docx", "pptx": "python-pptx", "grpc": "grpcio", "whisper": "openai-whisper",
     "community": "python-louvain", "can": "python-can", "faiss": "faiss-cpu", "wx": "wxpython",
     "win32com": "pywin32", "win32api": "pywin32", "win32gui": "pywin32", "win32con": "pywin32",
+    "win32clipboard": "pywin32", "pythoncom": "pywin32", "pywintypes": "pywin32",
+    "ot": "pot", "skopt": "scikit-optimize", "vlc": "python-vlc", "nmap": "python-nmap",
+    "pythonosc": "python-osc", "bluetooth": "pybluez", "rapidjson": "python-rapidjson",
+    "snappy": "python-snappy", "barcode": "python-barcode",
     "psycopg2": "psycopg2-binary",          # psycopg2 itself has no Linux wheel
 }
 
@@ -181,12 +185,12 @@ _PY_IMPORT_TO_DIST = {
 def _pipreqs_mapping() -> dict[str, str]:
     """The vendored pipreqs table as ``{import_name: distribution}``. On a
     duplicate import name the LAST line wins, exactly as pipreqs itself does."""
-    from ._pipreqs_mapping import MAPPING
+    from ._pipreqs_mapping import MAPPING, NOT_ON_PYPI
 
     out: dict[str, str] = {}
     for line in MAPPING.splitlines():
         mod, sep, dist = line.partition(":")
-        if sep and mod.strip() and dist.strip():
+        if sep and mod.strip() and dist.strip() and dist.strip() not in NOT_ON_PYPI:
             out[mod.strip()] = dist.strip()
     return out
 

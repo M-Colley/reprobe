@@ -81,6 +81,8 @@ Regression tests are in `tests/unit/test_review_2026_12.py` unless named otherwi
 - The LLM is pinned by digest (`llm.model_digest`) and runs with a fixed seed and
   an 8,192-token context. A report made with other weights carries a warning.
 - Dependabot opens monthly pull requests.
+- The pipreqs table is refreshed with `python -m reprobe.detect.vendor_pipreqs`. The
+  script lists the 26 names in it that PyPI does not have; they are never requested.
 
 ## Unreleased — the trust boundary, and what a report may claim
 

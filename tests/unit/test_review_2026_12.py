@@ -165,6 +165,12 @@ def test_imports_map_to_the_distribution_that_provides_them(tmp_path):
                            "from google.cloud import storage\n") == ["google-cloud-storage", "google-genai"]
 
 
+def test_no_import_maps_to_a_name_pypi_does_not_have():
+    from reprobe.detect import _pipreqs_mapping as m
+    from reprobe.detect.signatures import _pipreqs_mapping
+    assert m.NOT_ON_PYPI and not m.NOT_ON_PYPI & set(_pipreqs_mapping().values())
+
+
 def test_modules_that_left_the_standard_library_are_not_packages(tmp_path):
     assert _pkgs(tmp_path, "import distutils.util, imp, cgi, numpy\n") == ["numpy"]
 
