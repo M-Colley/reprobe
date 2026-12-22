@@ -1,5 +1,92 @@
 # Changelog
 
+## Unreleased — dependency upgrade and code review, December 2026
+
+Regression tests are in `tests/unit/test_review_2026_12.py` unless named otherwise.
+
+### Reports that said something false
+
+- **Changed row labels were "equivalent".** pandas turns labels 2000, 2001 into a
+  `RangeIndex`, which `compare.py` read as "no labels".
+- **Only the last of two Parquet columns with one name was compared.**
+- The text comparison counted lines that differ only within numeric tolerance.
+- Every R Markdown report said a PDF was rendered as HTML: the marker text is in
+  the logged docker command.
+- An out-of-memory kill could be reported as a plain SIGKILL, because containerd
+  can lose the event Docker relies on. The container now reads the kernel's own
+  counter (`memory.events`) after a failed command.
+- After a crashed re-run the previous report stayed in place, and `--resume`
+  reused it.
+- A figure such as `plots/main_effect.pdf` could be taken for the paper.
+- A deleted Zenodo record (HTTP 410) was reported as available. A restricted one
+  gave an archival pin and an empty tree without a warning.
+- The requirements check said that `argparse`, `typing` and others were never on
+  PyPI.
+- `Pipfile`, `setup.py`, `poetry.lock` and similar files were ignored without a
+  word. `binder/requirements.txt` is now installed; the others are named.
+- An R package whose attach hook fails (`.onAttach failed`) is installed. The report
+  now says so. The model had advised to update the package, three times across the
+  benchmark. The fix was written in August and never merged (`test_known_failures.py`).
+- The LLM guard rejected words that end in "nc " ("Acme Inc revenue"), and
+  `1,234`, `−0.53` and `0.5-0.7` were not found in the run's output.
+
+### The boundary
+
+- `reprobe detect` fetched the manifest's `data_sources` as the operator's own, so
+  a manifest could name a local directory. `run` already refused that.
+- A config directory without `limits.yaml` ran code with no limits. It is an error.
+- A conda spec `user:namespace:name` passed the channel allow-list.
+- LLM text and file names could add headings and HTML to `report.md`.
+- `import docx`, `grpc`, `whisper`, `faiss` and others asked PyPI for a different
+  project, or for a name nobody owns. Modules removed from the standard library
+  (`imp`, `cgi`) were asked for too; `stdlib-list` now supplies all versions.
+
+### Wrong code or data fetched
+
+- `/tree/release/v1` checked out nothing when a folder `release/` existed, and the
+  report pinned another commit. Refs are now resolved to a commit first.
+- A release asset, source archive or raw file on a git host, given as a data
+  source, cloned the repository. It is now downloaded.
+- Files in OSF components were skipped silently. They are fetched, each component
+  into a folder of its title (up to 50).
+- Software Heritage bundles could not be extracted on Windows.
+
+### Dependencies of old artifacts
+
+- The as-of-date environment uses the newest Python that existed on the
+  artifact's date. MAIAN (2018) got Python 3.13.
+- Scanned imports are downloaded in one resolution with the author's pins, and
+  name by name only if that fails. Each name alone could give releases that
+  exclude one another (scalingattacks: opencv 4.8 and `numpy==1.16.3`).
+- UTF-16 and byte-order-marked files keep their requirements and first import.
+
+### Other fixes
+
+- An impossible date or deep nesting in a YAML file, a NUL in an include path
+  (Python 3.14) and `[/b]` in a step path no longer crash the run.
+- `setup.py` and `conftest.py` are not analysis steps. A README that names
+  `load_data.py` no longer orders `data.py`. `scripts\a.py` in a manifest works.
+- A quoted CSV cell keeps the line break between two deposits.
+
+### Speed
+
+- Detection on 1,500 files, files cached: Python 7.1 s to 3.8 s, R 5.2 s to 3.5 s.
+- The files of a deposit download four at a time. The DNS pin of the SSRF guard is
+  now per thread.
+- The install phase starts one pip process for all scanned imports, not one each.
+
+### Versions
+
+- Lower bounds were wrong: the CLI failed with `typer` 0.9. All are raised, and a
+  CI job installs exactly the lower bounds and runs the suite.
+- CI runs on Python 3.11, 3.13, 3.14 and 3.15. Ollama 0.33.3 to 0.40.25,
+  repo2docker 2024.07.0 to 2026.12.0, conda-lock 4.0.3 to 4.1.0.
+- The LLM is pinned by digest (`llm.model_digest`) and runs with a fixed seed and
+  an 8,192-token context. A report made with other weights carries a warning.
+- Dependabot opens monthly pull requests.
+- The pipreqs table is refreshed with `python -m reprobe.detect.vendor_pipreqs`. The
+  script lists the 26 names in it that PyPI does not have; they are never requested.
+
 ## Unreleased — the trust boundary, and what a report may claim
 
 Found by reviewing the harness against its own two promises: untrusted author

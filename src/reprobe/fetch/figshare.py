@@ -13,10 +13,10 @@ from .base import (
     FetchError,
     checksum_verdict,
     download,
+    download_all,
     get,
     maybe_unzip,
     new_checksum_stats,
-    record_download,
     safe_join,
 )
 
@@ -60,6 +60,7 @@ class FigshareFetcher:
             warnings.append("reference did not pin a figshare version; fetched latest "
                             f"({doi}) — cite the version DOI for a stable pin")
         stats = new_checksum_stats()
+        jobs = []
         for f in files:
             url = f.get("download_url")
             name = f.get("name", "file")
@@ -68,10 +69,8 @@ class FigshareFetcher:
                 warnings.append(f"no download_url for {name}")
                 continue
             # a figshare file can be a link to an author-chosen external URL
-            ok, note = download(url, safe_join(dest, name), expected_md5=md5, restrict_public=True)
-            record_download(stats, ok, note, bool(md5))
-            if not ok:
-                warnings.append(f"{name}: {note}")
+            jobs.append((name, url, safe_join(dest, name), {"expected_md5": md5}))
+        download_all(download, jobs, stats, warnings)
         verified = checksum_verdict(stats, warnings) if files else False
         maybe_unzip(dest, warnings)
         return FetchResult(

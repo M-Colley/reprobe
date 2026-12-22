@@ -28,6 +28,10 @@ from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel
 
 #: Newest first; the first is the base image's own Python.
 DEFAULT_CANDIDATES = ("3.13", "3.12", "3.11", "3.10", "3.9", "3.8", "3.7")
+#: First final release of each CPython minor version (python.org, PEP "release schedule").
+_RELEASED = {"3.6": "2016-12-23", "3.7": "2018-06-27", "3.8": "2019-10-14", "3.9": "2020-10-05",
+             "3.10": "2021-10-04", "3.11": "2022-10-24", "3.12": "2023-10-02", "3.13": "2024-10-07",
+             "3.14": "2025-10-07", "3.15": "2026-10-09"}
 _PYPI = "https://pypi.org/pypi/{name}/{version}/json"
 _TIMEOUT_S = 15
 
@@ -210,14 +214,25 @@ def declared_python(src: Path, requires_python: Optional[str] = None) -> Optiona
     return None
 
 
+def _era(minor: str, as_of: Optional[str]) -> tuple[int, int]:
+    """Sort key preferring the newest Python out by ``as_of``, else the one released
+    soonest after it. A 2018 artifact got Python 3.13, for which the 2018 releases of
+    web3's dependencies have no wheels (benchmark row 1)."""
+    if not as_of:
+        return (0, 0)
+    n = int(minor.split(".")[1])
+    return (1, n) if _RELEASED.get(minor, "9999") <= as_of[:10] else (0, -n)
+
+
 def choose_python(pins: list[tuple[str, str]], declared: Optional[SpecifierSet] = None,
                   candidates: tuple[str, ...] = DEFAULT_CANDIDATES, force: bool = False,
-                  soft: Iterable[tuple[str, str]] = ()) -> Optional[Choice]:
+                  soft: Iterable[tuple[str, str]] = (), as_of: Optional[str] = None) -> Optional[Choice]:
     """The newest candidate every exact pin installs on, or None when the base
     image's Python (``candidates[0]``) will do. When no candidate fits all pins,
     the one fitting most of them (newest on a tie), with the rest named. ``force``
     returns the base image's Python too (an as-of environment is always built).
-    ``soft`` releases only break ties among the Pythons fitting most exact pins."""
+    ``soft`` releases only break ties among the Pythons fitting most exact pins, and
+    ``as_of`` (ISO date) breaks what is left: the newest Python that existed then."""
     allowed = [c for c in candidates if declared is None or declared.contains(c + ".0", prereleases=True)]
     if not allowed:
         return None
@@ -229,7 +244,7 @@ def choose_python(pins: list[tuple[str, str]], declared: Optional[SpecifierSet] 
     weak = [meta[p] for p in soft if meta[p] is not None]
     fits = {c: [p for p, m in known.items() if _supports(m[0], m[1], c)] for c in allowed}
     sfit = {c: sum(_supports(m[0], m[1], c) for m in weak) for c in allowed}
-    best = max(allowed, key=lambda c: (len(fits[c]), sfit[c], -allowed.index(c)))
+    best = max(allowed, key=lambda c: (len(fits[c]), sfit[c], *_era(c, as_of), -allowed.index(c)))
     if best == candidates[0] and not force:
         return None
     misfit = [f"{n}=={v}" for (n, v) in known if (n, v) not in fits[best]]

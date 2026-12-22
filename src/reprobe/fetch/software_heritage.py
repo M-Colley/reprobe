@@ -54,7 +54,7 @@ def _directory_of(swhid: str) -> str | None:
 
 def _bundle_root(dest: Path, dir_swhid: str) -> Path | None:
     """The directory the vault bundle unpacked to (named after the SWHID)."""
-    for name in (dir_swhid, dir_swhid.rsplit(":", 1)[-1]):
+    for name in (dir_swhid, dir_swhid.replace(":", "_"), dir_swhid.rsplit(":", 1)[-1]):
         cand = dest / name
         try:
             if cand.is_dir() and not cand.is_symlink():

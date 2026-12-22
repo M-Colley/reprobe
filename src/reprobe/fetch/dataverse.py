@@ -24,6 +24,7 @@ from .base import (
     assert_safe_url,
     checksum_verdict,
     download,
+    download_all,
     get_json,
     hash_algorithm,
     maybe_unzip,
@@ -120,6 +121,7 @@ class DataverseFetcher:
         dest.mkdir(parents=True, exist_ok=True)
         files = data.get("files") or []
         stats = new_checksum_stats()
+        jobs = []
         for entry in files:
             df = entry.get("dataFile") or {}
             fid = str(df.get("id") or "")
@@ -142,13 +144,10 @@ class DataverseFetcher:
             digest = (algo, str(ck.get("value") or "")) if algo and ck.get("value") else None
             if ck.get("value") and not algo:
                 warnings.append(f"{rel}: unsupported checksum type {ck.get('type')!r}")
-            ok, note = download(f"{base}/api/access/datafile/{fid}", safe_join(dest, rel),
-                                expected_digest=digest,
-                                params={"format": "original"} if tabular else None,
-                                timeout=600, restrict_public=True)
-            record_download(stats, ok, note, bool(digest))
-            if not ok:
-                warnings.append(f"{rel}: {note}")
+            jobs.append((rel, f"{base}/api/access/datafile/{fid}", safe_join(dest, rel),
+                         {"expected_digest": digest, "timeout": 600,
+                          "params": {"format": "original"} if tabular else None}))
+        download_all(download, jobs, stats, warnings)
         if not files:
             warnings.append(f"Dataverse version {version} lists no files")
         verified = checksum_verdict(stats, warnings) if files else False

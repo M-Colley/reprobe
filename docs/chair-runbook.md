@@ -9,7 +9,11 @@ check**. Everything else is fixed.
    - `year` / `revision` → e.g. `2027` / `1` (base-image tags become `2027.1`).
    - `base_images.python` / `.r` → the new tags (built in step 2).
    - `base_images.micromamba_base` → optionally a newer pinned digest.
-   - `llm.model` → keep `gemma4:e4b` unless you want to move.
+   - `llm.model` → keep `gemma4:e4b` unless you want to move. `llm.model_digest`
+     names the exact weights; `ollama list` shows its first 12 digits. Update
+     `llm.ollama_image` here and in `deploy/docker-compose.yml` together.
+   - Dependabot opens monthly pull requests for the Python packages, the GitHub
+     Actions and the controller image. The pins in this file are yours to update.
    - `unity.default_image_version` and the editor tag map (step 3).
 2. **Rebuild base images.** Required whenever the `base_images.*` tags in
    `pins.yaml` changed (a bumped tag exists only once you build it — otherwise
@@ -26,10 +30,10 @@ check**. Everything else is fixed.
    ```bash
    bash images/build-images.sh        # re-solves conda-lock, rebuilds, tags 2027.x
    ```
-   You must run this manually — no CI rebuilds images yet. `pip install
-   conda-lock` first, then **commit the regenerated
-   `images/base-*/conda-lock.yml`** — that lock, not the tag, is what makes the
-   base reproducible from source.
+   `pip install conda-lock` first, then **commit the regenerated
+   `images/base-*/conda-lock.yml`**. That lock makes the base reproducible from
+   source. The `build-base-images` workflow builds from the committed locks,
+   publishes to GHCR and prints the `base_image_digests` lines for `pins.yaml`.
    On a machine that only *consumes* already-published images (a fresh laptop,
    a helper's PC), skip the build: `reprobe pull` fetches the pinned base
    images and the smoke image in one command. That machine still needs a

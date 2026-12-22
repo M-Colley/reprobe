@@ -15,10 +15,12 @@ import struct
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
-from typing import Optional, Protocol, runtime_checkable
+from typing import Callable, Optional, Protocol, runtime_checkable
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -338,28 +340,43 @@ def _resolve_public(host: str, port: int):
     return infos
 
 
+_DNS_LOCK = threading.Lock()
+_DNS_PINS = threading.local()
+_dns_users, _dns_real = 0, socket.getaddrinfo
+
+
+def _pinned_getaddrinfo(h, port, family=0, type=0, proto=0, flags=0):
+    want, infos = getattr(_DNS_PINS, "pin", None) or (None, None)
+    if want is not None and isinstance(h, str) and h.rstrip(".").lower() == want:
+        return infos
+    return _dns_real(h, port, family, type, proto, flags)
+
+
 @contextlib.contextmanager
 def _pinned_dns(host: str, infos):
     """Force ``socket.getaddrinfo(host, ...)`` to return the already-validated
     ``infos`` for the duration, so the name can't be re-resolved to a different
     (internal) address between validation and connect — closing DNS-rebinding.
-    Fetch is single-threaded, so a process-global swap for one connect is safe;
-    the hostname stays in the URL, so TLS SNI / cert verification are unaffected."""
-    real = socket.getaddrinfo
+    The pin belongs to the calling thread (``download_all`` runs several); the
+    process-wide swap stays while any thread holds one. The hostname stays in the
+    URL, so TLS SNI / cert verification are unaffected."""
+    global _dns_users, _dns_real
+    with _DNS_LOCK:
+        if _dns_users == 0:
+            _dns_real = socket.getaddrinfo
+            socket.getaddrinfo = _pinned_getaddrinfo
+        _dns_users += 1
     # urllib3 strips a trailing dot from the host before it resolves it, and the
     # URL's host is lower-cased: compare the way it will actually be asked.
-    want = host.rstrip(".").lower()
-
-    def patched(h, port, family=0, type=0, proto=0, flags=0):
-        if isinstance(h, str) and h.rstrip(".").lower() == want:
-            return infos
-        return real(h, port, family, type, proto, flags)
-
-    socket.getaddrinfo = patched
+    _DNS_PINS.pin = (host.rstrip(".").lower(), infos)
     try:
         yield
     finally:
-        socket.getaddrinfo = real
+        _DNS_PINS.pin = None
+        with _DNS_LOCK:
+            _dns_users -= 1
+            if _dns_users == 0:
+                socket.getaddrinfo = _dns_real
 
 
 def guard_zip(z: zipfile.ZipFile) -> None:
@@ -480,6 +497,15 @@ def _extract_tar(t: tarfile.TarFile, dest: Path, warnings: list[str]) -> None:
     if not hasattr(tarfile, "data_filter"):
         raise FetchError("tar extraction needs Python >= 3.11.4 (tarfile filter='data')")
     members = _tar_members(t)              # reject bombs before writing anything
+    if os.name == "nt":
+        # ':' is legal in a tar and not in a Windows file name (a Software Heritage
+        # bundle is rooted at `swh:1:dir:<sha>`): the whole extraction failed on it.
+        odd = sum(":" in m.name for m in members)
+        members = [m.replace(name=m.name.replace(":", "_"), linkname=m.linkname.replace(":", "_"), deep=False)
+                   if ":" in m.name + m.linkname else m for m in members]
+        if odd and not all(m.name.startswith("swh_1_") for m in members):
+            warnings.append(f"{odd} archive member(s) have ':' in their name, which Windows does not "
+                            "allow; it was replaced with '_'")
     if not _TAR_FILTER_SOUND:
         links = [m for m in members if m.issym() or m.islnk()]
         if links:
@@ -695,6 +721,40 @@ def download(url: str, dest: Path, *, expected_md5: str | None = None,
             return False, "checksum mismatch"
         return True, "checksum verified"
     return True, "downloaded (no checksum provided)"
+
+
+#: Files of one deposit fetched at a time: few enough to stay polite to a platform.
+_PARALLEL_DOWNLOADS = 4
+
+
+def download_all(download: Callable[..., tuple[bool, str]], jobs: list[tuple[str, str, Path, dict]],
+                 stats: dict[str, int], warnings: list[str]) -> list[str]:
+    """Fetch a deposit's files, ``(shown name, url, dest, download kwargs)`` each, a
+    few at a time; results are recorded in the order of ``jobs``. Returns the notes
+    of the failed ones. ``download`` is the calling module's own reference."""
+    def run(job) -> tuple[bool, str]:
+        return download(job[1], job[2], restrict_public=True, **job[3])
+
+    # Two files of one name land on the same path: those follow one after another.
+    seen: set[str] = set()
+    first, again = [], []
+    for n, job in enumerate(jobs):
+        key = os.path.normcase(job[2])
+        (again if key in seen else first).append(n)
+        seen.add(key)
+    results: dict[int, tuple[bool, str]] = {}
+    with ThreadPoolExecutor(_PARALLEL_DOWNLOADS) as pool:
+        results.update(zip(first, pool.map(lambda n: run(jobs[n]), first), strict=True))
+    for n in again:
+        results[n] = run(jobs[n])
+    failed = []
+    for n, (name, _url, _dest, kw) in enumerate(jobs):
+        ok, note = results[n]
+        record_download(stats, ok, note, bool(kw.get("expected_md5") or kw.get("expected_digest")))
+        if not ok:
+            failed.append(note)
+            warnings.append(f"{name}: {note}")
+    return failed
 
 
 def new_checksum_stats() -> dict[str, int]:

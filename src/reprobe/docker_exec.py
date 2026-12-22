@@ -160,6 +160,28 @@ def _docker_path(p: str) -> str:
     return Path(p).resolve().as_posix()
 
 
+#: A line of its own at the end of a container's log when the kernel OOM-killed one of its processes.
+OOM_MARK = "[reprobe] the kernel killed a process of this container at its memory cap"
+
+#: Runs the real command as a child and, when it failed, reads the container's own
+#: cgroup counter. Docker learns of an OOM kill from an event that containerd can
+#: lose (containerd#8893): in CI both OOMKilled and the event log stayed silent
+#: after a kill at the cap. The kernel's counter is exact and is read before the
+#: cgroup goes away. An author could print the line too, but anyone who can do that
+#: can also exhaust the memory. The command is passed as arguments, never spliced.
+_OOM_WATCH = (
+    '"$@"; rc=$?; if [ "$rc" -ne 0 ] && grep -qs "^oom_kill [1-9]" /sys/fs/cgroup/memory.events; '
+    f'then echo; echo "{OOM_MARK}"; fi; exit "$rc"')
+
+
+def _watched(command: list[str]) -> list[str]:
+    """``command`` under the OOM watch when it is one of ours (``bash -c ...``), so
+    bash is known to exist; an image's bare command (hello-world) stays as it is."""
+    if command[:1] == ["bash"]:
+        return ["bash", "-c", _OOM_WATCH, "reprobe", *command]
+    return list(command)
+
+
 def build_argv(spec: ContainerSpec, limits: dict, *, container_name: str, allow_egress: bool,
                work_root: str | Path | None = None, extra_roots: Iterable[str | Path] = (),
                user: Optional[str] = None, deadline: Optional[int] = None,
@@ -251,7 +273,7 @@ def build_argv(spec: ContainerSpec, limits: dict, *, container_name: str, allow_
     for k, v in spec.env.items():
         argv += ["-e", f"{k}={v}"]
 
-    argv += [spec.image, *spec.command]
+    argv += [spec.image, *_watched(spec.command)]
     return argv
 
 
@@ -554,7 +576,7 @@ def run_container(
     oom: Optional[bool] = None
     proc: Optional[subprocess.Popen] = None
     with log_path.open("w", encoding="utf-8", errors="replace") as log:
-        log.write("$ " + " ".join(redacted) + "\n\n")
+        log.write("$ " + " ".join(redacted).replace("\n", "\\n") + "\n\n")    # one line: _tail skips it
         log.flush()
         completed = False
         try:
@@ -589,6 +611,8 @@ def run_container(
                 # No --rm, so the exited container is still there to ask whether
                 # the kernel OOM-killed it; then it goes, on this path too.
                 oom = _oom_killed(name)
+                if not oom and exit_code and OOM_MARK in _log_tail_text(log_path, 512).splitlines():
+                    oom = True
                 # The daemon records an OOM kill from an asynchronous cgroup event:
                 # inspected straight after a fast exit, a kill at the cap still read
                 # OOMKilled=false (CI, 2026-11-22). A SIGKILL exit is asked again.

@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import re
 import shutil
-import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +45,7 @@ from packaging.utils import canonicalize_name
 from ..config import Config
 from ..docker_exec import docker_available, image_present
 from ..models import DetectResult, EnvPlan
+from ..textio import YAML_ERRORS
 from .pyversion import artifact_cutoff, as_of_pins, choose_python, declared_python, exact_pins, open_names
 from .sanitize import (
     DEFAULT_CONDA_CHANNELS,
@@ -245,8 +245,9 @@ def _py_detected_install_command(dists: list[str], conda_prefix: Optional[str],
     is open:
 
     * **wheels only** (``--only-binary=:all:``): no sdist ``setup.py``/build backend;
-    * **download first, install once**: ``pip download`` fetches each wheel (and its
-      dependency closure) without installing anything, then ONE ``pip install
+    * **download first, install once**: ``pip download`` fetches the wheels (and their
+      dependency closure) without installing anything: all names in one resolution, so
+      the versions fit one another, else name by name. Then ONE ``pip install
       --no-index`` installs them all. A wheel's ``.pth`` file is executed at the NEXT
       interpreter start in the environment, so installing package by package (each
       its own pip process) let an earlier squatted package run code in the next pip
@@ -324,7 +325,11 @@ def _py_detected_install_command(dists: list[str], conda_prefix: Optional[str],
         # wheel; the output names it. Better than leaving it out.
         "late = []; fb = lambda d: ((UP and dl(S(d)) == 0) or (d in P and dl(d) == 0 "
         "and P.pop(d) is not None)) and not late.append(d); "
-        "got = [d for d in need if dl(*UP, S(d)) == 0 or ((UP or d in P) and fb(d))]; "
+        # One resolution for all names first: it is one pip process instead of one per
+        # name, and only it picks releases that fit one another (benchmark row 15:
+        # opencv<=4.8.0.76 alone gave 4.8, which the pinned numpy 1.16.3 excludes).
+        "one = len(need) > 1 and dl(*UP, *map(S, need)) == 0; "
+        "got = need if one else [d for d in need if dl(*UP, S(d)) == 0 or ((UP or d in P) and fb(d))]; "
         'late and print("reprobe: no wheel within the version limits as of the date; installed with '
         'current dependencies, or as the current release:", late, flush=True); '
         f"T = [{target}]; "
@@ -333,6 +338,9 @@ def _py_detected_install_command(dists: list[str], conda_prefix: Optional[str],
         'inst = lambda *ds: run("install", "--no-input", "--no-index", "--only-binary=:all:", '
         '"--find-links", W, *T, *map(S, ds)); '
         "bad = bool(got) and inst(*got) != 0; "
+        # Name by name because one of them does not exist: resolve the rest together.
+        "bad = bad and not (len(got) > 1 and (len(got) < len(need) or late) and ls() == before "
+        "and dl(*UP, *map(S, got)) == 0 and inst(*got) == 0); "
         # Import names guessed from a whole tree can pin one another out (row 18 of
         # benchmarks/acm-badged.csv: guidance vs. vllm left 60 imports uninstalled).
         # When the joint install changed nothing, keep each name that still resolves
@@ -487,7 +495,7 @@ def _conda_env_commands(src: Path, env_file: str, notebooks: bool,
                       "conda environment was NOT built"]
     try:
         spec = yaml.safe_load(read_dep_file(src / env_file))
-    except (OSError, yaml.YAMLError) as e:
+    except (OSError, *YAML_ERRORS) as e:
         return None, [f"'{env_file}' could not be read as YAML ({type(e).__name__}); the declared "
                       "conda environment was NOT built"]
     clean, dropped = sanitize_conda_env(spec, channels)
@@ -545,14 +553,15 @@ def lint_requirements(path: Path) -> list[str]:
     package, and the real cause is a line the author can see.
 
     Standard-library names are the case worth catching before the install phase
-    burns: `itertools` has never been on PyPI and never can be, and listing it is
-    a common and invisible mistake — invisible because an author with a working
+    burns: `itertools` is not on PyPI, and listing it is a common and invisible
+    mistake — invisible because an author with a working
     environment never installs from the file they shipped."""
     try:
         text = read_dep_file(path)
     except OSError:
         return []
-    stdlib = getattr(sys, "stdlib_module_names", frozenset())
+    from ..detect.signatures import python_stdlib
+    stdlib = python_stdlib()
     findings: list[str] = []
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -562,10 +571,10 @@ def lint_requirements(path: Path) -> list[str]:
         if name.replace("-", "_") in stdlib:
             findings.append(
                 f"requirements.txt line {n} asks pip for `{name}`, which is part of the Python "
-                "standard library and has never been on PyPI. pip resolves the file "
-                "all-or-nothing, so this one line stops EVERY package in it from installing — "
-                "the run then fails on whichever import happens to come first, which names the "
-                "wrong package. Delete the line; `import " + name.replace("-", "_") +
+                "standard library. PyPI has no package of most such names (and an unrelated or "
+                "outdated one of the rest), and pip resolves the file all-or-nothing: one name it "
+                "cannot find stops EVERY package in the file from installing, and the run then fails "
+                "on whichever import comes first. Delete the line; `import " + name.replace("-", "_") +
                 "` works without it.")
     return findings
 
@@ -721,6 +730,8 @@ def describe_install_command(cmd: str) -> str:
     report — and showing a truncated blob read as a harness bug."""
     if "-r /work/.reprobe_req/requirements.txt" in cmd:
         return "pip install -r requirements.txt (the sanitised copy)"
+    if "-r /work/.reprobe_req/pyproject-requirements.txt" in cmd:
+        return "pip install of the dependencies pyproject.toml declares"
     if "micromamba create" in cmd and " -f " in cmd:
         return "micromamba create from environment.yml (the sanitised copy)"
     if "micromamba create" in cmd:
@@ -854,7 +865,7 @@ def _install_plan(env: dict[str, Any], src: Path, r_needed: bool,
         # ties (ipython 8.14 needs 3.9, the pinned scikit-learn 0.23.2 has no 3.9
         # wheel: benchmark row 8). They are upper bounds, so pip steps back.
         choice = choose_python(pins, declared_python(src, requires_python), python_versions,
-                               force=bool(as_of), soft=sorted(ip.as_of_pins.items()))
+                               force=bool(as_of), soft=sorted(ip.as_of_pins.items()), as_of=as_of)
         if choice is None:
             return None
         ip.add(_python_env_command(choice.version, notebooks), DETECTED)
@@ -967,7 +978,8 @@ def _install_plan(env: dict[str, Any], src: Path, r_needed: bool,
                     return rel
         return None
 
-    req_file = find("requirements.txt")
+    req_file = find("requirements.txt") or (
+        "binder/requirements.txt" if (src / "binder/requirements.txt").is_file() else None)
     if req_file:
         ip.warnings.extend(lint_requirements(src / req_file))
     if not ip.commands and not handled:
@@ -992,6 +1004,14 @@ def _install_plan(env: dict[str, Any], src: Path, r_needed: bool,
             if cmd:
                 ip.add(cmd, AUTHOR)
                 uses_pip_target = uses_pip_target or not ip.conda_prefix
+        if py_needed and not ip.commands:
+            unread = [m for m in ("Pipfile", "Pipfile.lock", "requirements.in", "setup.py", "setup.cfg",
+                                  "poetry.lock", "uv.lock", "conda-lock.yml") if (src / m).is_file()]
+            if unread:
+                ip.warnings.append(
+                    f"{', '.join(unread)} present, but reprobe installs Python dependencies only from "
+                    "requirements.txt, environment.yml and pyproject.toml: versions or packages declared "
+                    "there were NOT applied (imports found in the code are installed on their own)")
         if (src / "renv.lock").is_file():
             if r_needed:
                 renv("renv.lock")

@@ -15,14 +15,24 @@ _BADGE = {"granted": "✅ granted", "candidate": "🟡 candidate (human review)"
 def _ml(s: Any) -> str:
     """Neutralize raw HTML in an untrusted free-text value (error text, warnings,
     notes, LLM output) so a crafted author string cannot inject an HTML tag if
-    the Markdown is later viewed through a permissive renderer. Values the caller
-    wraps in `inline code` already render literally and are left as-is."""
-    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    the Markdown is later viewed through a permissive renderer, and keep it on one
+    line: every value stands inside a list item, quote or cell, and a line break
+    would let it add its own heading (a second "## Verdict")."""
+    return " ".join(str(s).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _code(s: Any) -> str:
+    """An untrusted value (file name, URL) as inline code. A backtick in it would
+    end a one-backtick span and leave the rest as live Markdown and HTML."""
+    text = " ".join(str(s).split())
+    fence = "`" * (max((len(m) for m in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
 
 
 def render(r: Report) -> str:
     L: list[str] = []
-    L.append(f"# reprobe report — {r.submission_id}")
+    L.append(f"# reprobe report — {_ml(r.submission_id)}")
     L.append("")
     L.append(f"*{r.harness_version} · {r.timestamp}*")
     L.append("")
@@ -36,7 +46,7 @@ def render(r: Report) -> str:
 
     src = r.source
     L.append("## Source")
-    L.append(f"- **Input:** `{src.get('input')}`")
+    L.append(f"- **Input:** {_code(src.get('input'))}")
     if src.get("error"):
         L.append(f"- ⚠️ **Fetch failed** — no code was run and nothing about the artifact "
                  f"was checked: {_ml(src['error'])}")
@@ -52,26 +62,26 @@ def render(r: Report) -> str:
             L.append(f"- {_ml(x)}")
         L.append("")
         return "\n".join(L)
-    L.append(f"- **Resolved:** {src.get('resolved_type')} · pin `{(src.get('pin') or {}).get('kind')}:"
-             f"{(src.get('pin') or {}).get('value','')[:60]}`")
+    L.append(f"- **Resolved:** {src.get('resolved_type')} · pin "
+             + _code(f"{(src.get('pin') or {}).get('kind')}:{(src.get('pin') or {}).get('value', '')[:60]}"))
     L.append(f"- **Checksum verified:** {src.get('checksum_verified')} · **Anonymized:** {src.get('anonymized')}")
     for w in src.get("warnings", []) or []:
         L.append(f"  - ⚠️ {_ml(w)}")
     for d in src.get("data_sources", []) or []:
         pin = (d.get("pin") or {}).get("kind", "none")
         if d.get("status") == "ok":
-            L.append(f"- **Data source:** `{_ml(str(d.get('input')))}` → "
-                     f"`{d.get('into')}` · {d.get('resolved_type')} · pin `{pin}` · "
+            L.append(f"- **Data source:** {_code(d.get('input'))} → "
+                     f"{_code(d.get('into'))} · {d.get('resolved_type')} · pin `{pin}` · "
                      f"{d.get('files')} file(s)")
             for c in d.get("collisions") or []:
-                L.append(f"  - ⚠️ not overwritten (the artifact already ships it): `{_ml(str(c))}`")
+                L.append(f"  - ⚠️ not overwritten (the artifact already ships it): {_code(c)}")
         else:
             # `error` when a fetch was attempted and failed; `detail` when the
             # deposit was only probed (the code half failed first, so nothing was
             # fetched) — that detail carries the embargo date and is the whole
             # point of probing.
             why = d.get("error") or d.get("detail") or ""
-            L.append(f"- **Data source:** `{_ml(str(d.get('input')))}` — "
+            L.append(f"- **Data source:** {_code(d.get('input'))} — "
                      f"**{d.get('status')}**: {_ml(str(why))}")
     L.append("")
 
@@ -93,10 +103,10 @@ def render(r: Report) -> str:
     env = r.environment
     L.append("## Environment")
     L.append(f"- **Strategy:** {env.get('strategy')} ({env.get('env_provenance')})")
-    L.append(f"- **Image:** `{env.get('image')}`")
+    L.append(f"- **Image:** {_code(env.get('image'))}")
     for key, label in (("base_image_digest", "Image digest"), ("resolved_deps_digest", "Deps digest")):
         if env.get(key):
-            L.append(f"- **{label}:** `{env[key]}`")
+            L.append(f"- **{label}:** {_code(env[key])}")
     for w in env.get("warnings", []) or []:
         L.append(f"  - ⚠️ {_ml(w)}")
     # Phase disclosures (dependency install, dataset download, runtime egress)
@@ -111,7 +121,7 @@ def render(r: Report) -> str:
     if prov:
         L.append("## Provenance")
         for k, v in prov.items():
-            L.append(f"- **{k}:** `{v}`")
+            L.append(f"- **{k}:** {_code(v)}")
         L.append("")
 
     L.append("## Badges")
@@ -162,7 +172,7 @@ def render(r: Report) -> str:
     if not r.steps:
         L.append("_No runnable steps were executed._")
     for s in r.steps:
-        head = f"### `{s.target}` — {s.status.upper()}"
+        head = f"### {_code(s.target)} — {s.status.upper()}"
         if s.tier_reached:
             head += f" (tier: {s.tier_reached})"
         L.append(head)
@@ -182,13 +192,13 @@ def render(r: Report) -> str:
         if s.claims:
             L.append("- **Verified claims:**")
             for c in s.claims:
-                L.append(f"  - ✓ {c}")
+                L.append(f"  - ✓ {_ml(c)}")
         if s.not_verified:
             L.append("- **NOT verified:**")
             for c in s.not_verified:
-                L.append(f"  - ✗ {c}")
+                L.append(f"  - ✗ {_ml(c)}")
         if s.expected_met:
-            L.append(f"- **Expected outputs produced:** {', '.join(s.expected_met)}")
+            L.append(f"- **Expected outputs produced:** {', '.join(map(_code, s.expected_met))}")
         adv = s.diagnostics.get("llm_advisory")
         if adv:
             low = "" if adv.get("meets_threshold", True) else \
@@ -248,11 +258,11 @@ def render(r: Report) -> str:
             _mark = {"match": "✓ match", "mismatch": "✗ MISMATCH",
                      "unclear": "? unclear", "not-reported": "– not reported"}
             for c in rc.get("claims", []):
-                produced = _ml(c.get("produced_value", "—"))
+                produced = _md_cell(c.get("produced_value", "—"))
                 if c.get("produced_value_found") is False:
                     produced += " _(not in the run output)_"
                 L.append(f"| {_md_cell(c.get('claim', ''))} | {_md_cell(c.get('paper_value', '—'))} "
-                         f"| {produced.replace('|', '&#124;')} "
+                         f"| {produced} "
                          f"| {_mark.get(c.get('verdict'), c.get('verdict', '?'))} |")
         for w in rc.get("warnings", []) or []:
             L.append(f"  - ⚠️ {_ml(w)}")
@@ -308,7 +318,7 @@ def render(r: Report) -> str:
         L.append("")
         for i, f in enumerate(r.fix_list, 1):
             tag = "" if f.get("source") == "deterministic" else " _(advisory)_"
-            L.append(f"{i}. **`{_ml(str(f.get('where', '')))}`**{tag} — {_ml(str(f.get('why', '')))}")
+            L.append(f"{i}. **{_code(f.get('where', ''))}**{tag} — {_ml(str(f.get('why', '')))}")
             for x in f.get("fixes") or []:
                 L.append(f"   - 💡 {_ml(str(x))}")
         L.append("")
@@ -316,7 +326,7 @@ def render(r: Report) -> str:
 
 
 def _md_cell(v: Any) -> str:
-    return _ml(v).replace("|", "&#124;").replace("\n", " ")
+    return _ml(v).replace("|", "&#124;")
 
 
 _CMP_MARK = {"identical": "✓ identical", "equivalent": "≈ equivalent", "differs": "✗ differs",
@@ -341,7 +351,7 @@ def _render_comparison(L: list[str], rc: Any) -> None:
         L.append("| File | Kind | Result | Detail |")
         L.append("|---|---|---|---|")
         for x in shown:
-            L.append(f"| `{_md_cell(x.get('path', ''))}` | {_md_cell(x.get('kind', ''))} "
+            L.append(f"| {_code(x.get('path', '')).replace('|', chr(92) + '|')} | {_md_cell(x.get('kind', ''))} "
                      f"| {_CMP_MARK.get(x.get('status'), _md_cell(x.get('status')))} "
                      f"| {_md_cell(x.get('detail', ''))} |")
     if capped:

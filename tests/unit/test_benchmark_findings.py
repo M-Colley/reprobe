@@ -125,13 +125,23 @@ open(os.environ["LOG"], "a").write(" ".join(a) + "\\n")
 if a[0] == "download":
     if "--help" in a:
         print("--uploaded-prior-to")
-    # "delta" has no wheel that old: under a version limit or the date
+        sys.exit(0)
+    names = [x for x in a[1:] if not x.startswith("-") and "://" not in x and x != os.environ["W"]]
     old = any("prior" in x for x in a)
-    sys.exit(1 if (a[-1].startswith("delta") and ("<=" in a[-1] or old))
-             or (a[-1].startswith("eps") and old) else 0)
+    os.makedirs(os.environ["W"], exist_ok=True)
+    for n in names:
+        # "delta" has no wheel that old: under a version limit or the date
+        if (n.startswith("delta") and ("<=" in n or old)) or (n.startswith("eps") and old) or n == "nowhere":
+            sys.exit(1)
+    # like opencv and numpy: the newest "cv" excludes the pinned "np", an older one does not
+    if "cv" in names and "np==1" in names:
+        open(os.path.join(os.environ["W"], "cv-old"), "w").close()
+    sys.exit(0)
 pkgs = [x for x in a[1:] if not x.startswith("-") and x != os.environ["W"]]
 if "alpha" in pkgs and "beta" in pkgs:
     sys.exit(1)  # ResolutionImpossible
+if "cv" in pkgs and "np==1" in pkgs and not os.path.exists(os.path.join(os.environ["W"], "cv-old")):
+    sys.exit(1)
 if "--dry-run" not in a:
     t = next(x.split("=", 1)[1] for x in a if x.startswith("--target="))
     os.makedirs(t, exist_ok=True)
@@ -152,6 +162,8 @@ def _run_scanned(tmp_path, dists, versions=None, cutoff=None):
     fake.write_text(FAKE_PIP, encoding="utf-8")
     w, deps = (tmp_path / "wheels").as_posix(), (tmp_path / "deps").as_posix()
     code = (code.replace('[sys.executable, "-I", "-m", "pip", *a]', f'[sys.executable, "{fake.as_posix()}", *a]')
+            .replace('[sys.executable, "-I", "-m", "pip", "download", "--help"]',
+                     f'[sys.executable, "{fake.as_posix()}", "download", "--help"]')
             .replace("/work/.reprobe_deps", deps).replace("/var/tmp/reprobe-wheels", w)
             .replace("/var/tmp/reprobe-pip", (tmp_path / "cwd").as_posix())
             # what this test interpreter happens to have installed is not the question
@@ -188,6 +200,22 @@ def test_imports_without_conflict_install_in_one_step(tmp_path):
     out, installed = _run_scanned(tmp_path, ["alpha", "gamma"])
     assert installed == ["alpha", "gamma"] and "left out" not in out
     assert "could NOT install (reported, not faked): none" in out
+
+
+def test_all_imports_are_downloaded_in_one_resolution(tmp_path):
+    """One pip process for all names, not one each, and versions that fit one another."""
+    out, installed = _run_scanned(tmp_path, ["cv", "gamma", "np"], {"np": "==1"})
+    assert installed == ["cv", "gamma", "np==1"]
+    calls = [c for c in (tmp_path / "pip.log").read_text().splitlines() if c.startswith("download")]
+    assert len(calls) == 1 and calls[0].endswith("cv gamma np==1")
+
+
+def test_a_name_pypi_lacks_does_not_undo_the_joint_resolution(tmp_path):
+    """scalingattacks (row 15): `usenix` is not on PyPI, so opencv was downloaded alone,
+    as a release that the pinned numpy excludes, and was left out."""
+    out, installed = _run_scanned(tmp_path, ["cv", "nowhere", "np"], {"np": "==1"})
+    assert installed == ["cv", "np==1"] and "left out" not in out
+    assert "could NOT install (reported, not faked): ['nowhere']" in out
 
 
 def test_scripts_deeper_than_one_folder_are_named_when_nothing_runs(tmp_path):

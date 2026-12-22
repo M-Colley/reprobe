@@ -325,7 +325,7 @@ def test_checking_out_the_submitted_ref_is_size_capped_like_the_clone(tmp_path, 
     calls = []
 
     class R:
-        returncode, stdout, stderr = 0, "", ""
+        returncode, stdout, stderr = 0, "a" * 40, ""
 
     def fake(args, cwd=None, timeout=600, **kw):
         calls.append((args[0], kw))
@@ -390,6 +390,10 @@ def test_downloads_from_platform_api_urls_guard_every_hop(module, call):
     import importlib
     import inspect
     src = inspect.getsource(importlib.import_module(f"reprobe.fetch.{module}"))
+    if "download_all(download, " in src:            # the shared loop guards every file
+        assert "restrict_public=True" in inspect.getsource(base.download_all)
+        assert "restrict_public" not in src and " download(" not in src
+        return
     calls = [ln for ln in src.splitlines() if f"{call}(" in ln and "def " not in ln
              and "import" not in ln and "record_download" not in ln]
     assert calls

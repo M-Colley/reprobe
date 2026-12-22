@@ -55,10 +55,11 @@ class RMarkdownRunner(BaseRunner):
 
 
 def _said(log_path: str, line: str, head: int = 256 * 1024) -> bool:
-    """Whether the marker appears in the first part of the log (it is printed
-    before rendering starts)."""
+    """Whether the marker is a line of the first part of the log (it is printed
+    before rendering starts). The log's first line is the docker command, which
+    holds the R code and so the marker's text too."""
     try:
         with open(Path(log_path), "rb") as fh:
-            return line.encode() in fh.read(head)
+            return line.encode() in (ln.strip() for ln in fh.read(head).splitlines())
     except OSError:
         return False

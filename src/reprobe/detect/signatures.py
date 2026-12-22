@@ -6,6 +6,7 @@ this heuristic is ambiguous — it never overrides these facts.
 from __future__ import annotations
 
 import ast
+import io
 import os
 import re
 import sys
@@ -14,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..models import DetectResult, RunStep
+from ..textio import text_encoding
 
 _SKIP_DIRS = {".git", ".hg", "node_modules", "__pycache__", ".ipynb_checkpoints",
               "Library", "Temp", "obj", "Build", "Builds", ".venv", "venv", "renv",
@@ -143,6 +145,11 @@ _PY_SUBMODULE_TO_DIST = {
     "dask.dataframe": "dask[dataframe]",
     "dask.array": "dask[array]",
     "dask.distributed": "distributed",     # a separate distribution, not an extra
+    # `google` is a namespace shared by many distributions; `google.colab` is on none.
+    "google.protobuf": "protobuf", "google.genai": "google-genai",
+    "google.generativeai": "google-generativeai", "google.auth": "google-auth",
+    "google.oauth2": "google-auth", "google.cloud.storage": "google-cloud-storage",
+    "google.cloud.bigquery": "google-cloud-bigquery",
 }
 
 #: reprobe's own import-name -> PyPI-distribution decisions. They WIN over the
@@ -157,11 +164,20 @@ _PY_IMPORT_TO_DIST = {
     "PIL": "pillow", "yaml": "pyyaml", "bs4": "beautifulsoup4",
     "dateutil": "python-dateutil", "dotenv": "python-dotenv", "serial": "pyserial",
     "OpenGL": "PyOpenGL", "Crypto": "pycryptodome", "fitz": "pymupdf",
-    "mpl_toolkits": "matplotlib", "google": "protobuf", "attr": "attrs",
+    "mpl_toolkits": "matplotlib", "attr": "attrs",
     "jwt": "pyjwt", "usb": "pyusb", "zmq": "pyzmq", "lxml": "lxml",
     "tables": "tables", "netCDF4": "netcdf4", "pyreadstat": "pyreadstat",
     "Bio": "biopython", "umap": "umap-learn", "sksurv": "scikit-survival",
     "pydicom": "pydicom", "nibabel": "nibabel", "mne": "mne",
+    # each import name is on PyPI as another project, or as none (checked 2026-12-22)
+    "docx": "python-docx", "pptx": "python-pptx", "grpc": "grpcio", "whisper": "openai-whisper",
+    "community": "python-louvain", "can": "python-can", "faiss": "faiss-cpu", "wx": "wxpython",
+    "win32com": "pywin32", "win32api": "pywin32", "win32gui": "pywin32", "win32con": "pywin32",
+    "win32clipboard": "pywin32", "pythoncom": "pywin32", "pywintypes": "pywin32",
+    "ot": "pot", "skopt": "scikit-optimize", "vlc": "python-vlc", "nmap": "python-nmap",
+    "pythonosc": "python-osc", "bluetooth": "pybluez", "rapidjson": "python-rapidjson",
+    "snappy": "python-snappy", "barcode": "python-barcode",
+    "psycopg2": "psycopg2-binary",          # psycopg2 itself has no Linux wheel
 }
 
 
@@ -169,12 +185,12 @@ _PY_IMPORT_TO_DIST = {
 def _pipreqs_mapping() -> dict[str, str]:
     """The vendored pipreqs table as ``{import_name: distribution}``. On a
     duplicate import name the LAST line wins, exactly as pipreqs itself does."""
-    from ._pipreqs_mapping import MAPPING
+    from ._pipreqs_mapping import MAPPING, NOT_ON_PYPI
 
     out: dict[str, str] = {}
     for line in MAPPING.splitlines():
         mod, sep, dist = line.partition(":")
-        if sep and mod.strip() and dist.strip():
+        if sep and mod.strip() and dist.strip() and dist.strip() not in NOT_ON_PYPI:
             out[mod.strip()] = dist.strip()
     return out
 
@@ -184,6 +200,16 @@ def _canonical(dist: str) -> str:
     ``Requests`` and ``requests`` as one name; reports and the install phase's own
     presence check should too."""
     return re.sub(r"[-_.]+", "-", dist).lower()
+
+
+@lru_cache(maxsize=1)
+def python_stdlib() -> frozenset[str]:
+    """Top-level standard-library modules of any Python 3, this one's included.
+    ``distutils``, ``imp`` and ``cgi`` left the library in 3.12 and 3.13: asked of
+    the host's Python alone, they became PyPI packages on a newer host."""
+    from stdlib_list import short_versions, stdlib_list
+    names = {m.split(".", 1)[0] for v in short_versions if v.startswith("3.") for m in stdlib_list(v)}
+    return frozenset(names | set(sys.stdlib_module_names))
 
 
 def dist_for_import(mod: str) -> str:
@@ -342,6 +368,14 @@ class _Imports(ast.NodeVisitor):
     def __init__(self) -> None:
         self.paths: set[str] = set()      # full dotted paths, e.g. "ray.tune"
 
+    def generic_visit(self, node: ast.AST) -> None:
+        # Imports are statements: walk statement lists only, not every expression
+        # (3000 files of 100 lines: 3.8 s of a 10 s scan).
+        for name in ("body", "orelse", "finalbody", "handlers", "cases"):
+            children = getattr(node, name, None)
+            for child in children if isinstance(children, list) else ():
+                self.visit(child)
+
     def visit_Import(self, node: ast.Import) -> None:
         for a in node.names:
             self.paths.add(a.name)
@@ -399,7 +433,7 @@ def scan_py_packages(root: Path, files) -> list[str]:
     optional (try/except ImportError) imports and type-checking-only imports.
     Returns sorted distribution names, each matching _PY_DIST_RE. The caller
     decides what to install; this only says what the code reaches for."""
-    stdlib = getattr(sys, "stdlib_module_names", frozenset())
+    stdlib = python_stdlib()
     local = _local_module_names(root, files)
     paths: set[str] = set()
     for p in files:
@@ -416,7 +450,8 @@ def scan_py_packages(root: Path, files) -> list[str]:
     dists: set[str] = set()
     for path in paths:
         top = path.split(".", 1)[0]
-        if not re.fullmatch(_PY_MOD, top) or top in stdlib or top in local or top.startswith("_"):
+        if not re.fullmatch(_PY_MOD, top) or top in stdlib or top in local or top.startswith("_") \
+                or top == "google":           # a namespace: _extra_dists knows its parts
             continue
         dist = dist_for_import(top)
         if _PY_DIST_RE.match(dist):
@@ -451,8 +486,12 @@ def _extra_dists(paths: set[str], local: frozenset[str] | set[str]) -> set[str]:
 
 def _read_head(p: Path, cap: int = _R_SCAN_READ_CAP) -> str:
     try:
-        with p.open("r", encoding="utf-8", errors="replace") as fh:
-            return fh.read(cap)
+        with p.open("rb") as raw:
+            head = raw.read(cap)
+            enc = text_encoding(head)
+            raw.seek(0)
+            # one open for both; newlines as in text mode
+            return io.TextIOWrapper(raw, encoding=enc, errors="replace").read(cap)
     except OSError:
         return ""
 
@@ -980,8 +1019,9 @@ def _order_key(path: Path, root: Path, readme: str):
     name = path.name
     nums = _NUM_RE.search(name)
     num = int(nums.group(1)) if nums else 9999
-    idx = readme.find(name)
-    readme_idx = idx if idx >= 0 else 9999
+    # the whole name: `data.py` is not named by "run load_data.py"
+    hit = re.search(rf"(?<![\w.-]){re.escape(name)}(?!\w)", readme) if name in readme else None
+    readme_idx = hit.start() if hit else 9999
     return (num, readme_idx, _stage_rank(path.stem), str(path.relative_to(root)).lower())
 
 
@@ -1003,6 +1043,7 @@ def _sourced_r_files(root: Path, r_scripts: list[Path], docs: tuple[Path, ...] =
     strings elsewhere are ignored (``_r_views``)."""
     by_path = {q.resolve(): q for q in r_scripts}
     found: set[Path] = set()
+    wd = lru_cache(maxsize=None)(lambda folder: r_working_dir(folder / "x.R", root))
     for p in [*r_scripts, *docs]:                   # .Rmd/.qmd chunks source helpers too
         text = _read_head(p) if p.suffix.lower() == ".r" else _r_literate_code(_read_head(p))
         clean, masked = _r_views(text)
@@ -1011,7 +1052,7 @@ def _sourced_r_files(root: Path, r_scripts: list[Path], docs: tuple[Path, ...] =
             if not parts:
                 continue
             rel_path = "/".join(parts) if len(parts) > 1 else parts[0]
-            for base in (root, p.parent, root / r_working_dir(p, root)):
+            for base in (root, p.parent, root / wd(p.parent)):
                 try:
                     cand = (base / rel_path).resolve()
                 except (OSError, ValueError):
@@ -1076,7 +1117,7 @@ def import_root(script: Path, root: Path) -> "str | None":
     package (two ACM-badged artifacts). The nearest such folder, relative to
     ``root`` ("" for the root itself), or None."""
     text = _py_ipynb_source(script) if script.suffix == ".ipynb" else _read_head(script)
-    stdlib = getattr(sys, "stdlib_module_names", frozenset())
+    stdlib = python_stdlib()
     tops = {t for t in (p.split(".", 1)[0] for p in _py_import_paths(text))
             if t and t not in stdlib and re.fullmatch(_PY_MOD, t)}
 
@@ -1220,8 +1261,10 @@ def scan(src_dir: str | Path) -> DetectResult:
                     and not (is_pkg and p.relative_to(root).parts[0] == "R")]
     # Python files inside a package (a directory with __init__.py) are modules: run
     # as a script, `from . import x` fails with an ImportError blamed on the artifact.
+    # setup.py and conftest.py are read by pip and pytest; run bare, setup.py exits
+    # with "no commands supplied".
     py_candidates = [p for p in py_files if not (p.parent / "__init__.py").is_file()
-                     and not third_party(p)]
+                     and p.name not in ("setup.py", "conftest.py") and not third_party(p)]
 
     planned: list[tuple[Path, str]] = []          # (path, runner), ordered below
     unscheduled: dict[str, list[str]] = {}
@@ -1246,7 +1289,7 @@ def scan(src_dir: str | Path) -> DetectResult:
         numbered_r = [p for p in r_candidates if numbered(p) and _entry_shallow(p, root)]
         # numbered scripts are ADDED to what runs; they never stand in for the rest
         driven = notebooks or rmds or entry_r
-        chosen = list(dict.fromkeys(entry_r + numbered_r)) if driven else r_candidates
+        chosen = dict.fromkeys(entry_r + numbered_r if driven else r_candidates)
         planned += [(p, "r") for p in chosen]
         unscheduled["R"] = [rel(p) for p in r_candidates if p not in chosen]
         if sourced:
@@ -1262,7 +1305,7 @@ def scan(src_dir: str | Path) -> DetectResult:
         numbered_py = [p for p in py_candidates if numbered(p) and _entry_shallow(p, root)]
         top = [p for p in py_candidates if depth(p) == 1]
         driven = notebooks or entry
-        chosen = list(dict.fromkeys((entry if driven else top) + numbered_py))
+        chosen = dict.fromkeys((entry if driven else top) + numbered_py)
         if chosen or py_candidates:
             types.append("python")
         elif modules := [p for p in py_files if not third_party(p)]:
@@ -1298,6 +1341,7 @@ def scan(src_dir: str | Path) -> DetectResult:
 
     planned.sort(key=plan_key)
     pkg_root = own_package_root(root)
+    r_wd = lru_cache(maxsize=None)(lambda folder: r_working_dir(folder / "x.R", root))
     for path, runner in planned:
         args: dict = {}
         if runner == "jupyter":
@@ -1311,7 +1355,7 @@ def scan(src_dir: str | Path) -> DetectResult:
                 if pkg_root is None:
                     notes.append(f"{rel(path)} imports its own modules from {pp or 'the repository root'}"
                                  "; that folder was made importable, as running from it would")
-        elif runner == "r" and (wd := r_working_dir(path, root)):
+        elif runner == "r" and (wd := r_wd(path.parent)):
             args["cwd"] = wd
         steps.append(RunStep(runner=runner, target=rel(path), kind=runner, args=args))
 

@@ -430,7 +430,7 @@ def test_real_install_commands_survive_both_shell_layers_byte_for_byte(tmp_path,
 def test_the_generated_import_install_code_runs_and_does_what_it_says(monkeypatch, capsys):
     """Execute the very code the plan sends to the container, with its process calls
     intercepted: present modules are skipped, each missing one is DOWNLOADED (no
-    install), ONE --no-index install follows, and what pip could not get is
+    install; together, then one by one since one is missing), ONE --no-index install follows, and what pip could not get is
     reported. A logic error here would otherwise first show up inside a container."""
     import os
     import sys
@@ -448,7 +448,7 @@ def test_the_generated_import_install_code_runs_and_does_what_it_says(monkeypatc
         calls.append(list(argv))
         args = argv[argv.index("pip") + 1:]
         if args[0] == "download":
-            return 0 if args[-1] == "reprobe-absent-ok" else 1
+            return 1 if "reprobe-absent-bad" in args else 0
         return 0
 
     import subprocess as real_subprocess
@@ -464,7 +464,9 @@ def test_the_generated_import_install_code_runs_and_does_what_it_says(monkeypatc
     pip_args = [c[c.index("pip") + 1:] for c in calls]
     downloads = [a[-1] for a in pip_args if a[0] == "download"]
     installs = [a for a in pip_args if a[0] == "install"]
-    assert downloads == ["reprobe-absent-bad", "reprobe-absent-ok"]   # json is present: not asked for
+    joint = [a[-2:] for a in pip_args if a[0] == "download"][0]
+    assert joint == ["reprobe-absent-bad", "reprobe-absent-ok"]       # json is present: not asked for
+    assert downloads[1:] == ["reprobe-absent-bad", "reprobe-absent-ok"]
     assert len(installs) == 1 and "--no-index" in installs[0] and installs[0][-1] == "reprobe-absent-ok"
     assert "--target=/work/.reprobe_deps" in installs[0]
     assert "pip could NOT install (reported, not faked): ['reprobe-absent-bad']" in out

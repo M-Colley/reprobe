@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -10,41 +10,45 @@ readme = "README.md"
 # 3.11.4 is where tarfile gained the `data` extraction filter, which is now the
 # only containment for untrusted archive members (no hand-written fallback).
 requires-python = ">=3.11.4"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "AutoUI Open Data" }]
+# Lower bounds are versions the suite passes on: the `lowest` job in
+# .github/workflows/test.yml installs exactly these.
 dependencies = [
-    "pydantic>=2.5",
-    "pyyaml>=6.0",
-    "jinja2>=3.1",
-    "requests>=2.28",
-    "typer>=0.9",
-    "rich>=13.0",
-    "jsonschema>=4",
+    "pydantic>=2.12",
+    "pyyaml>=6.0.2",
+    "jinja2>=3.1.6",
+    "requests>=2.32.4",
+    "typer>=0.16",
+    "rich>=14.0",
+    "jsonschema>=4.23",
     # Parses the artifact's requirements.txt (PEP 508) so the install phase can drop
     # editable/VCS/URL lines instead of a hand-written regex deciding what is safe.
-    "packaging>=23.0",
+    "packaging>=25.0",
+    # Standard-library modules of every Python 3 version (detect/signatures.py).
+    "stdlib-list>=0.11",
     # Comparing regenerated outputs against the committed ones (compare.py):
     # tolerance-aware tabular comparison is what pandas/numpy exist for.
-    "pandas>=2.0",
-    "numpy>=1.24",
+    "pandas>=2.3",
+    "numpy>=2.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "ruff>=0.6"]
+dev = ["pytest>=9.0.3", "pytest-xdist>=3.8", "ruff>=0.15"]
 # Text extraction from a paper PDF committed in a repo, for the advisory
 # results-vs-paper comparison. Optional: without it the DOI path still works and
 # the report says the PDF was not read (never that it matched).
-# pypdf >= 6.14: earlier 6.x/5.x releases have 2026 advisories for infinite loops
-# and memory exhaustion on crafted PDFs. Parsing also runs in a time-boxed child
+# A recent pypdf: releases before 6.14 have 2026 advisories for infinite loops and
+# memory exhaustion on crafted PDFs. Parsing also runs in a time-boxed child
 # process (paper.pdf_text), so a future one costs a warning, not a batch.
-paper = ["pypdf>=6.14"]
+paper = ["pypdf>=7.4"]
 # Verify a Software Heritage deposit: re-hash the fetched tree with the reference
 # implementation and compare it to the SWHID. Without it an SWHID pin is recorded
 # but never counts as checksum-verified, so Available stays a candidate.
-swh = ["swh.model>=8.0"]
-# Compare regenerated .parquet outputs. >= 14.0.1: earlier pyarrow can run code
+swh = ["swh.model>=8.4"]
+# Compare regenerated .parquet outputs. pyarrow before 14.0.1 can run code
 # embedded in an untrusted Parquet file (CVE-2023-47248), and compare.py refuses it.
-parquet = ["pyarrow>=14.0.1"]
+parquet = ["pyarrow>=21.0"]
 
 [project.scripts]
 reprobe = "reprobe.cli:main"

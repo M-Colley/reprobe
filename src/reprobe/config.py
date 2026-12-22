@@ -92,8 +92,13 @@ class Config:
         return self.runners.get("runners", []) or []
 
 
-def load_config(config_dir: str | os.PathLike[str] | None = None) -> Config:
+def load_config(config_dir: str | os.PathLike[str] | None = None, *, strict: bool = True) -> Config:
+    """``strict=False`` is for ``doctor``, which reports what is missing."""
     cdir = resolve_config_dir(config_dir)
+    # Without them the sandbox would start with no memory, process or disk limit.
+    missing = [n for n in ("pins.yaml", "limits.yaml") if not (cdir / n).is_file()]
+    if missing and strict:
+        raise FileNotFoundError(f"no {' or '.join(missing)} in the config directory {cdir}")
     return Config(
         config_dir=cdir,
         pins=_load_yaml(cdir / "pins.yaml"),

@@ -47,8 +47,11 @@ llm:
   # for `model`: Gemma 4 needs Ollama >= 0.20, and the 0.12.5 pinned before
   # this one could not pull it at all, so the LLM was always unavailable.
   # Digest is the multi-arch index from Docker Hub, so the tag cannot move.
-  ollama_image: "ollama/ollama:0.33.3@sha256:32931b46719f673c05fdbaa81ccb26da18ea4a1c57590a754874ab28ba269eb2"
+  ollama_image: "ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d"
   model: "gemma4:e4b"              # Gemma 4 e4b (effective-4B edge build) — offline via Ollama, CPU-OK
+  # The manifest digest of that tag (`ollama list` shows its first 12 digits). A tag
+  # can be re-pushed; a report made with other weights carries a warning.
+  model_digest: "sha256:dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c"
   keep_alive: "10m"
   # Read timeout per LLM call (connect is capped at 5s in code). With stream=false
   # this effectively caps generation time, but it is not a strict wall-clock bound.
@@ -92,7 +95,7 @@ install:
   as_of_min_age_days: 365
 
 tools:
-  repo2docker: "jupyter-repo2docker==2024.07.0"   # opt-in fallback builder only
+  repo2docker: "jupyter-repo2docker==2026.12.0"   # opt-in fallback builder only
 
 unity:
   image_repo: "unityci/editor"

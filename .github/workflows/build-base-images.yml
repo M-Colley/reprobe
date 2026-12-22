@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Tools
         # pyyaml for the script's pins reader. conda-lock is deliberately NOT
         # installed: the build must use the committed lock, not re-solve it.

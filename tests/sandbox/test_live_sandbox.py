@@ -468,10 +468,16 @@ print("ALLOCATED_ALL", flush=True)
 '''
 
 
-def test_memory_cap_is_an_oom_kill(sandbox_image, tmp_path):
+@pytest.mark.parametrize("docker_says", [True, False], ids=["docker", "kernel-counter-only"])
+def test_memory_cap_is_an_oom_kill(sandbox_image, tmp_path, monkeypatch, docker_says):
+    from reprobe import docker_exec
+    if not docker_says:     # containerd lost the event (CI, 2026-11-22; containerd#8893)
+        monkeypatch.setattr(docker_exec, "_oom_killed", lambda name: False)
+        monkeypatch.setattr(docker_exec, "_oom_event", lambda name, since: False)
     rundir = _open_dir(tmp_path / "run")
-    raw = _run(_probe_spec(sandbox_image, rundir, MEMORY_PROBE), _limits(memory="128m"), tmp_path,
-               work_root=rundir)
+    raw = _run(_probe_spec(sandbox_image, rundir, MEMORY_PROBE,
+                           command=["bash", "-c", "python /work/probe.py"]),
+               _limits(memory="128m"), tmp_path, work_root=rundir)
     log = _log(raw)
     assert "ALLOCATED_ALL" not in log, (
         f"allocated 512 MiB under a 128m cap: --memory/--memory-swap are not enforced "

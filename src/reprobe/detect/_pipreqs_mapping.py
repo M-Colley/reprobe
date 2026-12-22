@@ -1,8 +1,8 @@
 """Import name -> PyPI distribution table, vendored verbatim from pipreqs.
 
 Source:  https://github.com/bndr/pipreqs/blob/master/pipreqs/mapping
-Commit:  d9040b7ad5afafade325fee41762b6d6166c8597 (2025-12-22)
-SHA-256 of the vendored text: bc02385c473b7ccfdc2c67697df423feaa394023f5f1d59693c86a5a0dcd7e50
+Commit:  f9955e2a49802324df737e077a726c457388f235 (2026-12-14)
+SHA-256 of the vendored text: 7b2ff6a7787541b31ba24bd49d58d5b0aea6a197e2f127b0b29636545b1de3fa
 
 Copyright the pipreqs authors (https://github.com/bndr/pipreqs/blob/master/AUTHORS.rst).
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use
@@ -25,18 +25,22 @@ AG_fft_tools:agpy
 ANSI:pexpect
 Adafruit:Adafruit_Libraries
 App:Zope2
+AppKit:pyobjc_framework_Cocoa
 Asterisk:py_Asterisk
 BB_jekyll_hook:bitbucket_jekyll_hook
 Banzai:Banzai_NGS
 BeautifulSoupTests:BeautifulSoup
+Bio:biopython
 BioSQL:biopython
 BuildbotStatusShields:BuildbotEightStatusShields
 ComputedAttribute:ExtensionClass
+CoreFoundation:pyobjc_framework_Cocoa
 constraint:python-constraint
 Crypto:pycryptodome
 Cryptodome:pycryptodomex
 FSM:pexpect
 FiftyOneDegrees:51degrees_mobile_detector_v3_wrapper
+Foundation:pyobjc_framework_Cocoa
 functional:pyfunctional
 GeoBaseMain:GeoBasesDev
 GeoBases:GeoBasesDev
@@ -47,15 +51,17 @@ Kittens:astro_kittens
 Levenshtein:python_Levenshtein
 Lifetime:Zope2
 MethodObject:ExtensionClass
-MySQLdb:MySQL-python
+MySQLdb:mysqlclient
 OFS:Zope2
 OpenGL:PyOpenGL
 OpenSSL:pyOpenSSL
 PIL:Pillow
 Products:Zope2
+PyObjCTools:pyobjc_core
 PyWCSTools:astLib
 Pyxides:astro_pyxis
 QtCore:PySide
+Quartz:pyobjc_framework_Quartz
 S3:s3cmd
 SCons:pystick
 speech_recognition:SpeechRecognition
@@ -66,6 +72,7 @@ Testing:Zope2
 TopZooTools:topzootools
 TreeDisplay:DocumentTemplate
 WorkingWithDocumentConversion:aspose_pdf_java_for_python
+Xlib:python-xlib
 ZPublisher:Zope2
 ZServer:Zope2
 ZTUtils:Zope2
@@ -122,12 +129,14 @@ afpy:afpy.xap
 agatesql:agate_sql
 ageliaco:ageliaco.recipe.csvconfig
 agent_http:agent.http
+agents:openai_agents
 agora:Agora_Client
 agora:Agora_Fountain
 agora:Agora_Fragment
 agora:Agora_Planner
 agora:Agora_Service_Provider
 agoraplex:agoraplex.themes.sphinx
+ahocorasick:pyahocorasick
 agsci:agsci.blognewsletter
 agx:agx.core
 agx:agx.dev
@@ -195,6 +204,7 @@ aliyunsdksts:aliyun_python_sdk_sts
 aliyunsdkubsms:aliyun_python_sdk_ubsms
 aliyunsdkyundun:aliyun_python_sdk_yundun
 allattachments:AllAttachmentsMacro
+allauth:django_allauth
 allocine:allocine_wrapper
 allowedsites:django_allowedsites
 alm:alm.solrindex
@@ -274,6 +284,7 @@ appdynamics_proxysupport:appdynamics_proxysupport_osx_x64
 appium:Appium_Python_Client
 appliapps:applibase
 appserver:broadwick
+arango:python_arango
 archetypes:archetypes.kss
 archetypes:archetypes.multilingual
 archetypes:archetypes.schemaextender
@@ -342,6 +353,7 @@ atreal:atreal.richfile.preview
 atreal:atreal.richfile.qualifier
 atreal:atreal.usersinout
 atsim:atsim.potentials
+attr:attrs
 attractsdk:attract_sdk
 audio:audio.bitstream
 audio:audio.coders
@@ -443,7 +455,6 @@ bashutils:Python_Bash_Utils
 basic_http:BasicHttp
 basil:basil_daq
 batchapps:azure_batch_apps
-bcrypt:python_bcrypt
 beaker:Beaker
 beetsplug:beets
 begin:begins
@@ -461,6 +472,7 @@ birdhousebuilder:birdhousebuilder.recipe.redis
 birdhousebuilder:birdhousebuilder.recipe.supervisor
 blender26-meshio:pymeshio
 bootstrap:BigJob
+bootstrap_datepicker_plus:django_bootstrap_datepicker_plus
 borg:borg.localrole
 bow:bagofwords
 bpdb:bpython
@@ -558,6 +570,7 @@ c2c_recipe_facts:c2c.recipe.facts
 cabalgata:cabalgata_silla_de_montar
 cabalgata:cabalgata_zookeeper
 cache_utils:django_cache_utils
+cairo:pycairo
 captcha:django_recaptcha
 cartridge:Cartridge
 cassandra:cassandra_driver
@@ -591,6 +604,7 @@ contracts:PyContracts
 coordination:BigJob
 copyreg:pies2overrides
 corebio:weblogo
+corsheaders:django_cors_headers
 couchapp:Couchapp
 couchdb:CouchDB
 couchdbcurl:couchdb_python_curl
@@ -612,6 +626,7 @@ dateutil:python_dateutil
 dawg:DAWG
 deb822:python_debian
 debian:python_debian
+debug_toolbar:django_debug_toolbar
 decouple:python-decouple
 demo:webunit
 demosongs:PySynth
@@ -625,6 +640,7 @@ discord:discord.py
 distribute_setup:ez_setup
 distutils2:Distutils2
 django:Django
+django_filters:django_filter
 django_hstore:amitu_hstore
 djangobower:django_bower
 djcelery:django_celery
@@ -632,7 +648,8 @@ djkombu:django_kombu
 djorm_pgarray:djorm_ext_pgarray
 dns:dnspython
 docgen:ansible_docgenerator
-docker:docker_py
+docker:docker
+docx:python-docx
 dogpile:dogpile.cache
 dogpile:dogpile.core
 dogshell:dogapi
@@ -646,6 +663,7 @@ durationfield:django_durationfield
 dzclient:datazilla
 easybuild:easybuild_framework
 editor:python_editor
+ee:earthengine_api
 elasticluster:azure_elasticluster
 elasticluster:azure_elasticluster_current
 elftools:pyelftools
@@ -667,6 +685,7 @@ fabric:Fabric
 faker:Faker
 fdpexpect:pexpect
 fedora:python_fedora
+ffmpeg:ffmpeg_python
 fias:ailove_django_fias
 fiftyone_degrees:51degrees_mobile_detector
 five:five.customerize
@@ -703,12 +722,15 @@ geraldo:Geraldo
 getenv:django_getenv
 geventwebsocket:gevent_websocket
 gflags:python_gflags
+gi:PyGObject
 git:GitPython
 github:PyGithub
 github3:github3.py
+gitlab:python_gitlab
 gitpy:git_py
 globusonline:globusonline_transfer_api_client
 google:protobuf
+google_scholar_py:scrape-google-scholar-py
 googleapiclient:google_api_python_client
 grace-dizmo:grace_dizmo
 grammar:anovelmous_grammar
@@ -716,6 +738,7 @@ grapheneapi:graphenelib
 greplin:scales
 gridfs:pymongo
 grokcore:grokcore.component
+grpc:grpcio
 gslib:gsutil
 hamcrest:PyHamcrest
 harpy:HARPy
@@ -735,12 +758,15 @@ hvad:django_hvad
 hydra:hydra-core
 i99fix:199Fix
 igraph:python_igraph
+imblearn:imbalanced_learn
 imdb:IMDbPY
 impala:impyla
+import_export:django_import_export
 inmemorystorage:ambition_inmemorystorage
 ipaddress:backport_ipaddress
 jaraco:jaraco.timing
 jaraco:jaraco.util
+janitor:pyjanitor
 jinja2:Jinja2
 jiracli:jira_cli
 johnny:johnny_cache
@@ -753,7 +779,7 @@ jsonfield:django_jsonfield
 jstools:aino_jstools
 jupyterpip:jupyter_pip
 jwt:PyJWT
-kazoo:asana_kazoo
+kafka:kafka-python
 kernprof:line_profiler
 keyczar:python_keyczar
 keyedcache:django_keyedcache
@@ -815,8 +841,6 @@ mkrst_themes:2lazy2rest
 mockredis:mockredispy
 modargs:python_modargs
 model_utils:django_model_utils
-models:asposebarcode
-models:asposestorage
 moksha:moksha.common
 moksha:moksha.hub
 moksha:moksha.wsgi
@@ -825,13 +849,15 @@ mongoalchemy:MongoAlchemy
 monthdelta:MonthDelta
 mopidy:Mopidy
 mopytools:MoPyTools
+mpl_toolkits:matplotlib
 mptt:django_mptt
 mpv:python-mpv
 mrbob:mr.bob
 msgpack:msgpack_python
 mutations:aino_mutations
 mws:amazon_mws
-mysql:mysql_connector_repackaged
+mysql:mysql-connector-python
+nacl:PyNaCl
 native_tags:django_native_tags
 ndg:ndg_httpsclient
 nereid:trytond_nereid
@@ -842,6 +868,7 @@ nester:bssm_pythonSig
 novaclient:python_novaclient
 oauth2_provider:alauda_django_oauth
 oauth2client:oauth2client
+objc:pyobjc_core
 odf:odfpy
 ometa:Parsley
 openid:python_openid
@@ -869,6 +896,7 @@ picasso:anderson.picasso
 picklefield:django-picklefield
 pilot:BigJob
 pivotal:pivotal_py
+pkg_resources:setuptools
 play_wav:PySynth
 playhouse:peewee
 plivoxml:plivo
@@ -955,6 +983,7 @@ png:pypng
 polymorphic:django_polymorphic
 postmark:python_postmark
 powerprompt:bash_powerprompt
+pptx:python_pptx
 prefetch:django-prefetch
 printList:AndrewList
 progressbar:progressbar2
@@ -986,6 +1015,7 @@ pymagic:libmagic
 pymycraawler:Amalwebcrawler
 pynma:AbakaffeNotifier
 pyphen:Pyphen
+pyro:pyro-ppl
 pyrimaa:AEI
 pysideuic:PySide
 pysqlite2:adhocracy_pysqlite
@@ -1018,7 +1048,7 @@ recaptcha_works:django_recaptcha_works
 relstorage:RelStorage
 reportapi:django_reportapi
 reprlib:pies2overrides
-requests:Requests
+requests:requests
 requirements:requirements_parser
 rest_framework:djangorestframework
 restclient:py_restclient
@@ -1040,6 +1070,7 @@ sasstests:libsass
 sassutils:libsass
 sayhi:alex_sayhi
 scalrtools:scalr
+scikitplot:scikit_plot
 scikits:scikits.talkbox
 scratch:scratchpy
 screen:pexpect
@@ -1048,6 +1079,7 @@ sdict:dict.sorted
 sdk_updater:android_sdk_updater
 sekizai:django_sekizai
 sendfile:pysendfile
+sentry_sdk:sentry-sdk
 serial:pyserial
 setuputils:astor
 shapefile:pyshp
@@ -1056,7 +1088,8 @@ sika:ahonya_sika
 singleton:pysingleton
 sittercommon:cerebrod
 skbio:scikit_bio
-sklearn:scikit_learn
+skimage:scikit-image
+sklearn:scikit-learn
 slack:slackclient
 slugify:unicode_slugify
 slugify:python-slugify
@@ -1068,14 +1101,14 @@ sockjs:sockjs_tornado
 socks:SocksiPy_branch
 solr:solrpy
 solution:Solution
+sonnet:dm_sonnet
 sorl:sorl_thumbnail
 south:South
 sphinx:Sphinx
 sphinx_pypi_upload:ATD_document
 sphinxcontrib:sphinxcontrib_programoutput
 sqlalchemy:SQLAlchemy
-src:atlas
-src:auto_mix_prep
+st_aggrid:streamlit-aggrid
 stats_toolkit:bw_stats_toolkit
 statsd:dogstatsd_python
 stdnum:python_stdnum
@@ -1087,6 +1120,7 @@ swiftclient:python_swiftclient
 sx:pisa
 tabix:pytabix
 taggit:django_taggit
+talib:TA_Lib
 tasksitter:cerebrod
 tastypie:django_tastypie
 teamcity:teamcity_messages
@@ -1104,6 +1138,7 @@ tkinter:future
 tlw:3lwg
 toredis:toredis_fork
 tornadoredis:tornado_redis
+tortoise:tortoise_orm
 tower_cli:ansible_tower_cli
 trac:Trac
 tracopt:Trac
@@ -1151,11 +1186,13 @@ wheezy:wheezy.core
 wheezy:wheezy.http
 wikklytext:tiddlywebwiki
 winreg:future
+win32gui:pywin32
 winrm:pywinrm
 workflow:Alfred_Workflow
 wsmeext:WSME
 wtforms:WTForms
 wtfpeewee:wtf_peewee
+wx:wxPython
 xdg:pyxdg
 xdist:pytest_xdist
 xmldsig:pysaml2
@@ -1178,3 +1215,34 @@ z3c:z3c.zcmlhook
 zmq:pyzmq
 zopyx:zopyx.textindexng3
 """
+
+#: Distributions in the table that PyPI did not have when it was vendored. Anyone
+#: can register such a name, so it is never asked for.
+NOT_ON_PYPI = frozenset({
+    "AMQP_Storm",
+    "AdvancedLangConv",
+    "AnalyzeDirectory",
+    "AppDynamicsDownloader",
+    "AppDynamicsREST",
+    "AsciiBinaryConverter",
+    "ManifestDestiny",
+    "aDict2",
+    "ahonya_sika",
+    "alburnum_maas_client",
+    "asnhistory_redis",
+    "attract_sdk",
+    "automakesetup.py",
+    "b2g_commands",
+    "banana.maya",
+    "bf_lc3",
+    "biocommons.dev",
+    "briefs_caster",
+    "btce_api",
+    "btce_bot",
+    "buffer_alpaca",
+    "c8d",
+    "krbV",
+    "lava_utils_interface",
+    "pivotal_py",
+    "saga_python",
+})
