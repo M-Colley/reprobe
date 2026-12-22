@@ -29,9 +29,19 @@ def _model_in_tags(model: str, tags: Any) -> bool:
     return _normalize_tag(model) in names
 
 
+def _digest_in_tags(model: str, tags: Any) -> Optional[str]:
+    """``sha256:...`` of the pulled model's manifest, as Ollama reports it."""
+    for m in (tags.get("models") or []) if isinstance(tags, dict) else []:
+        if isinstance(m, dict) and _normalize_tag(m.get("name", "")) == _normalize_tag(model) and m.get("digest"):
+            return "sha256:" + str(m["digest"]).removeprefix("sha256:")
+    return None
+
+
 class OllamaClient:
     def __init__(self, endpoint: str, model: str, *, timeout_s: int = 60,
-                 keep_alive: str = "10m", confidence_threshold: float = 0.6):
+                 keep_alive: str = "10m", confidence_threshold: float = 0.6,
+                 model_digest: Optional[str] = None):
+        self.model_digest = model_digest
         self.endpoint = endpoint.rstrip("/")
         self.model = model
         self.timeout_s = timeout_s
@@ -75,6 +85,12 @@ class OllamaClient:
         if st["model_pulled"]:
             st["ok"] = True
             st["detail"] = f"{self.model} pulled and ready"
+            # A tag can be re-pushed: the digest says which weights gave the advice.
+            st["model_digest"] = _digest_in_tags(self.model, tags)
+            if self.model_digest and st["model_digest"] and st["model_digest"] != self.model_digest:
+                st["warning"] = (f"the pulled {self.model} is {st['model_digest']}, not the pinned "
+                                 f"{self.model_digest}: its advice may differ from other reports'")
+                st["detail"] += f"; WARNING: {st['warning']}"
         else:
             st["detail"] = f"reachable but model NOT pulled — run: ollama pull {self.model}"
         return st
@@ -90,7 +106,9 @@ class OllamaClient:
             "stream": False,
             "format": schema or "json",
             "keep_alive": self.keep_alive,
-            "options": {"temperature": 0},
+            # Ollama's default context (4096 tokens on small hosts) silently drops
+            # the start of a longer prompt; the results check sends ~14k characters.
+            "options": {"temperature": 0, "seed": 0, "num_ctx": 8192},
         }
         if system:
             payload["system"] = system
@@ -117,6 +135,7 @@ def from_config(pins_llm: dict[str, Any]) -> Optional[OllamaClient]:
         endpoint=pins_llm.get("endpoint", "http://127.0.0.1:11434"),
         model=pins_llm.get("model", "gemma4:e4b"),
         timeout_s=int(pins_llm.get("timeout_s", 60)),
+        model_digest=pins_llm.get("model_digest"),
         keep_alive=pins_llm.get("keep_alive", "10m"),
         confidence_threshold=float(pins_llm.get("confidence_threshold", 0.6)),
     )

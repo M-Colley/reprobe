@@ -135,13 +135,14 @@ def fetch_data_source(ref: str, dest: str | Path, *, untrusted: bool = False) ->
     ``data_sources``): a local path, an ssh/scp-style or non-http(s) reference,
     or an internal host raises ``RefusedSource`` (a FetchError) before anything
     is fetched. Leave it False only for the operator's own ``--data``."""
+    from .git_host import names_one_file
     from .registry import check_untrusted_ref, select
     from .registry import fetch as fetch_primary
 
     dest = Path(dest)
     if untrusted:
         ref = check_untrusted_ref(ref)
-    if select(ref, untrusted=untrusted) is not None:
+    if not names_one_file(ref) and select(ref, untrusted=untrusted) is not None:
         return fetch_primary(ref, dest, untrusted=untrusted)
     direct = DirectUrlFetcher()
     if direct.can_handle(ref):
@@ -182,8 +183,10 @@ def probe_data_source(url: str) -> dict[str, Any]:
 
 def _probe_zenodo(rec_id: str) -> dict[str, Any]:
     r = get(f"https://zenodo.org/api/records/{rec_id}", timeout=30)
-    if r.status_code == 404:
-        return {"status": "not-found", "detail": f"Zenodo has no record {rec_id}"}
+    if r.status_code in (404, 410):            # 410: a deleted record's tombstone
+        return {"status": "not-found", "detail": f"Zenodo has no record {rec_id} (HTTP {r.status_code})"}
+    if r.status_code != 200:
+        return {"status": "unknown", "detail": f"Zenodo answered HTTP {r.status_code}"}
     meta = (r.json() or {}).get("metadata") or {}
     access = str(meta.get("access_right") or "").lower()
     title = str(meta.get("title") or "")[:120]
@@ -207,6 +210,8 @@ def _probe_osf(guid: str) -> dict[str, Any]:
         return {"status": "not-found", "detail": f"OSF has no public node {guid}"}
     if r.status_code == 403:
         return {"status": "restricted", "detail": f"OSF node {guid} is private"}
+    if r.status_code != 200:
+        return {"status": "unknown", "detail": f"OSF answered HTTP {r.status_code}"}
     attrs = ((r.json() or {}).get("data") or {}).get("attributes") or {}
     title = str(attrs.get("title") or "")[:120]
     if attrs.get("public"):

@@ -139,7 +139,11 @@ def diagnose_failure(client: OllamaClient, *, target: str, kind: str, env: str, 
 
 _VALID_VERDICTS = {"match", "mismatch", "unclear", "not-reported"}
 
-_NUM_RE = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
+# A "-" after a digit is a range ("0.5-0.7"), not a sign.
+_NUM_RE = re.compile(r"(?:(?<![\d.])[-+])?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])")
 
 
 def _numbers(text: str) -> list[float]:
@@ -157,10 +161,13 @@ def _value_in_output(value: str, produced: str) -> Optional[bool]:
     output? None when the value states no number (nothing to check). A model that
     quotes a value the output never printed is narrating, not comparing — and a
     "match" built on it is a fabricated agreement with someone's published work."""
-    wanted = _numbers(value)
+    def plain(text: str) -> str:      # as papers print them: a Unicode minus, 1,234
+        return _THOUSANDS.sub(lambda m: m[0].replace(",", ""), text.replace("\u2212", "-"))
+
+    wanted = _numbers(plain(value))
     if not wanted:
         return None
-    have = _numbers(produced)
+    have = _numbers(produced) + _numbers(plain(produced))    # `1,234` can be two CSV cells
     return all(any(math.isclose(w, h, rel_tol=1e-9, abs_tol=1e-12) for h in have) for w in wanted)
 
 

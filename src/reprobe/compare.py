@@ -483,13 +483,13 @@ def _compare_tabular(com: bytes, reg: bytes, suffix: str, d: _Diffs,
         headerless = _numeric_first_line(com, sep) and _numeric_first_line(reg, sep)
         a = _load("committed", fmt, _read_delimited, pd, com, sep, headerless)
         b = _load("regenerated", fmt, _read_delimited, pd, reg, sep, headerless)
-    for df in (a, b):
-        # Row labels pandas inferred as an index (R's write.table header layout)
-        # are results too; keep them as a compared column.
-        if not isinstance(df.index, pd.RangeIndex):
-            df.reset_index(inplace=True)
+    # Row labels (R's write.table header layout, a Parquet index) are results too;
+    # keep them as a compared column. Only pandas's own 0..n-1 numbering is no label:
+    # labels 2000, 2001 also become a RangeIndex.
+    if not (_unlabelled(pd, a) and _unlabelled(pd, b)):
+        a, b = a.reset_index(), b.reset_index()
 
-    cols_a, cols_b = [str(c) for c in a.columns], [str(c) for c in b.columns]
+    cols_a, cols_b = _column_labels(a), _column_labels(b)
     ev: dict[str, Any] = {"shape_committed": [int(a.shape[0]), int(a.shape[1])],
                           "shape_regenerated": [int(b.shape[0]), int(b.shape[1])]}
     if headerless:
@@ -542,6 +542,23 @@ def _compare_tabular(com: bytes, reg: bytes, suffix: str, d: _Diffs,
         return "equivalent", f"same shape ({shape}), columns and values; only the {how} differs", ev
     return "equivalent", (f"same shape ({shape}) and columns; all {d.n_values:,} cells agree within "
                           f"tolerance ({d.tolerance()}; {d.magnitude_text()})"), ev
+
+
+def _unlabelled(pd: Any, df: Any) -> bool:
+    i = df.index
+    return isinstance(i, pd.RangeIndex) and i.start == 0 and i.step == 1 and i.name is None
+
+
+def _column_labels(df: Any) -> list[str]:
+    """Column names, made unique: Parquet allows a name twice, and each such column
+    has to be compared with its own counterpart."""
+    out: dict[str, None] = {}
+    for c in map(str, df.columns):
+        label, k = c, 2
+        while label in out:
+            label, k = f"{c} [{k}]", k + 1
+        out[label] = None
+    return list(out)
 
 
 def _exact_default_parser(pd: Any) -> bool:
@@ -784,7 +801,7 @@ def _compare_text(com: bytes, reg: bytes, suffix: str, d: _Diffs,
                            f"numbers differ beyond tolerance ({d.tolerance()}), first at "
                            f"{d.locations[0]}" + (f"; {mag}" if mag else "") + caveat), ev
 
-    n_lines, first, example = _line_diff(la, lb)
+    n_lines, first, example = _line_diff(la, lb, d.rtol, d.atol)
     ev.update({"n_lines_differing": n_lines, "first_differing_line": first, "examples": [example]})
     return "differs", (f"{n_lines:,} of {len(la):,} lines differ beyond whitespace and numeric tolerance, "
                        f"first at line {first} of the committed file" + caveat), ev
@@ -818,15 +835,40 @@ def _parse_token(token: str) -> Any:
     return float(token)
 
 
-def _line_diff(a: list[str], b: list[str]) -> tuple[int, int, dict[str, str]]:
-    """(number of differing lines, first differing committed line (1-based), example)."""
+def _line_diff(a: list[str], b: list[str], rtol: float,
+               atol: float) -> tuple[int, int, dict[str, str]]:
+    """(number of differing lines, first differing committed line (1-based), example).
+
+    Lines are aligned on their text with whitespace collapsed and numbers masked;
+    the numbers of aligned lines are then compared within tolerance."""
+    def split(lines: list[str]) -> list[list[str]]:
+        return [_NUMBER.split(" ".join(line.split())) for line in lines]
+
+    pa, pb = split(a), split(b)
+    ka, kb = [tuple(p[0::2]) for p in pa], [tuple(p[0::2]) for p in pb]
+
+    def numbers_agree(i: int, j: int) -> bool:
+        if pa[i] == pb[j]:
+            return True
+        d = _Diffs(rtol, atol)
+        for x, y in zip(pa[i][1::2], pb[j][1::2], strict=True):
+            d.number("", _parse_token(x), _parse_token(y))
+        return not d.n_differing
+
+    n, where = 0, None
     if max(len(a), len(b)) <= _DIFFLIB_MAX_LINES:
-        ops = [op for op in difflib.SequenceMatcher(None, a, b).get_opcodes() if op[0] != "equal"]
-        n = sum(max(i2 - i1, j2 - j1) for _, i1, i2, j1, j2 in ops)
-        i, j = ops[0][1], ops[0][3]
+        ops = difflib.SequenceMatcher(None, ka, kb).get_opcodes()
     else:
-        idx = [k for k in range(max(len(a), len(b))) if k >= len(a) or k >= len(b) or a[k] != b[k]]
-        n, i, j = len(idx), idx[0], idx[0]
+        both = min(len(a), len(b))
+        ops = [("equal" if ka[k] == kb[k] else "replace", k, k + 1, k, k + 1) for k in range(both)]
+        if len(a) != len(b):
+            ops.append(("replace", both, len(a), both, len(b)))
+    for op, i1, i2, j1, j2 in ops:
+        bad = ([(i, i - i1 + j1) for i in range(i1, i2) if not numbers_agree(i, i - i1 + j1)]
+               if op == "equal" else [(i1, j1)])
+        n += len(bad) if op == "equal" else max(i2 - i1, j2 - j1)
+        where = where or (bad[0] if bad else None)
+    i, j = where or (0, 0)
     example = {"location": f"line {i + 1}",
                "committed": _clip(a[i]) if i < len(a) else "<no line>",
                "regenerated": _clip(b[j]) if j < len(b) else "<no line>"}

@@ -248,7 +248,10 @@ def find_pdf(src: Path, manifest_meta: dict[str, Any] | None = None, *,
             and p.relative_to(src).as_posix() not in skip][:200]
     if not pdfs:
         return None
-    hint = re.compile(r"paper|manuscript|preprint|camera|accepted|main|article", re.I)
+    # whole words: `domain.pdf` and `main_effect_trust.pdf` are not `main.pdf`
+    hint = re.compile(r"(?<![a-z])(?:paper|manuscript|preprint|camera|accepted|article)(?![a-z])|^main$", re.I)
+    figures = {"figures", "figure", "figs", "fig", "plots", "plot", "images", "img", "results", "output",
+               "outputs"}
 
     def rank(p: Path) -> tuple:
         depth = len(p.relative_to(src).parts)
@@ -256,7 +259,8 @@ def find_pdf(src: Path, manifest_meta: dict[str, Any] | None = None, *,
             size = p.stat().st_size
         except OSError:
             size = 0
-        return (0 if hint.search(p.stem) else 1, depth, -size)
+        in_figures = any(d.lower() in figures for d in p.relative_to(src).parts[:-1])
+        return (in_figures, 0 if hint.search(p.stem) else 1, depth, -size)
 
     return sorted(pdfs, key=rank)[0]
 

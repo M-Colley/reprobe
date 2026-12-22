@@ -149,6 +149,10 @@ class Orchestrator:
         # report/artifacts/ beside this run's as if this run had made it.
         logdir = fresh_dir(work, logdir, "logs")
         shutil.rmtree(outdir / "artifacts", ignore_errors=True)
+        # A run that crashes must not leave the previous report standing as its own:
+        # `batch` links it next to "infra-error" and --resume would reuse it.
+        for old in ("report.json", "report.md", "report.html"):
+            (outdir / old).unlink(missing_ok=True)
         for d in (srcdir, outdir, logdir):
             d.mkdir(parents=True, exist_ok=True)
 
@@ -175,7 +179,8 @@ class Orchestrator:
                                   "detail": status.get("detail")}
                     llm_client = None
                 else:
-                    report.llm = {"model": self.config.llm.get("model"), "source": "llm-advisory"}
+                    report.llm = {"model": self.config.llm.get("model"), "source": "llm-advisory",
+                                  **{k: status[k] for k in ("model_digest", "warning") if status.get(k)}}
 
         # -- (1) FETCH (network on; code NOT run) ----------------------- #
         try:

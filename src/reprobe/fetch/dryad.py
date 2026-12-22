@@ -15,11 +15,11 @@ from .base import (
     FetchError,
     checksum_verdict,
     download,
+    download_all,
     get,
     hash_algorithm,
     maybe_unzip,
     new_checksum_stats,
-    record_download,
     safe_join,
 )
 
@@ -62,8 +62,7 @@ class DryadFetcher:
                     f"{version if version is not None else 'unknown'} was fetched); its DOI "
                     "names the dataset, not this version"]
         stats = new_checksum_stats()
-        attempted = 0
-        notes: list[str] = []
+        jobs = []
         for f in files:
             if str(f.get("status") or "").lower() == "deleted":
                 continue
@@ -74,14 +73,11 @@ class DryadFetcher:
                 continue
             algo = hash_algorithm(f.get("digestType"))
             digest = (algo, str(f["digest"])) if algo and f.get("digest") else None
-            attempted += 1
-            # href comes from the API and may be absolute: guard every hop
-            ok, note = download(urljoin(_SITE, href), safe_join(dest, path),
-                                expected_digest=digest, timeout=600, restrict_public=True)
-            record_download(stats, ok, note, bool(digest))
-            if not ok:
-                notes.append(note)
-                warnings.append(f"{path}: {note}")
+            # href comes from the API and may be absolute: every hop is guarded
+            jobs.append((path, urljoin(_SITE, href), safe_join(dest, path),
+                         {"expected_digest": digest, "timeout": 600}))
+        attempted = len(jobs)
+        notes = download_all(download, jobs, stats, warnings)
         if attempted and len(notes) == attempted:
             hint = (" — Dryad's download API answered 401: it requires an API bearer token"
                     if any("401" in n for n in notes) else "")

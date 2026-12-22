@@ -201,3 +201,15 @@ def test_the_constraints_file_holds_open_names_to_their_release():
     files = [base64.b64decode(b).decode() for b in re.findall(r"printf %s '([A-Za-z0-9+/=]+)'", cmd)]
     assert files[0] == "pandas<=1.5.3\n"          # invalid names and versions never reach the file
     assert "-c /work/.reprobe_req/requirements.txt.constraints" in cmd
+
+
+def test_an_as_of_environment_gets_a_python_of_its_day(monkeypatch):
+    """MAIAN (benchmark row 1), March 2018: nothing pins it, so every candidate fitted
+    and Python 3.13 won. No candidate existed yet, so the first one after it is used."""
+    monkeypatch.setattr(pyversion, "release_files", lambda n, v: (("web3-3.16.5-py3-none-any.whl",), None, None))
+    soft = [("web3", "3.16.5")]
+    pick = lambda day: pyversion.choose_python([], force=True, soft=soft, as_of=day).version  # noqa: E731
+    assert pick("2018-03-20T00:00:00Z") == "3.7"
+    assert pick("2022-09-08T00:00:00Z") == "3.10"
+    assert pick("2025-08-22T00:00:00Z") == "3.13"
+    assert pyversion.choose_python([], force=True, soft=soft).version == "3.13"

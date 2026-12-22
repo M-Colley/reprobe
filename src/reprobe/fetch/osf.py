@@ -21,14 +21,17 @@ from .base import (
     FetchError,
     checksum_verdict,
     download,
+    download_all,
     get,
     new_checksum_stats,
-    record_download,
     safe_join,
 )
 
 _GUID = re.compile(r"osf\.io/([a-z0-9]{4,})|10\.17605/OSF\.IO/(\w+)", re.I)
 _API = "https://api.osf.io/v2"
+
+_MAX_DEPTH = 8
+_MAX_COMPONENTS = 50
 
 # Path segments that look like a guid but name a route, not a node.
 _NOT_A_GUID = {"download", "files", "project", "search", "settings", "dashboard",
@@ -82,11 +85,13 @@ class OSFFetcher:
         warnings.extend(pin_warnings)
 
         stats = new_checksum_stats()
-        start = f"{_API}/{node_type}/{guid}/files/osfstorage/"
+        jobs: list[tuple[str, str, Path, dict]] = []
         try:
-            n = self._walk(start, dest, params, warnings, stats)
+            self._walk(f"{_API}/{node_type}/{guid}/files/osfstorage/", dest, params, warnings, jobs)
         except Exception as e:
             raise FetchError(f"OSF API error: {e}")
+        self._add_components(node_type, guid, dest, params, warnings, jobs)
+        n = len(jobs) - len(download_all(download, jobs, stats, warnings))
         if n == 0:
             warnings.append("no files found in osfstorage (private without token, or empty)")
 
@@ -123,10 +128,11 @@ class OSFFetcher:
         return node_type, doi
 
     def _walk(self, url: str, dest: Path, params: dict, warnings: list[str],
-              stats: dict[str, int], depth: int = 0) -> int:
-        if depth > 8:
-            return 0
-        count = 0
+              jobs: list[tuple[str, str, Path, dict]], depth: int = 0) -> None:
+        """Append every file below the listing ``url`` to ``jobs``."""
+        if depth > _MAX_DEPTH:
+            warnings.append(f"folders nested more than {_MAX_DEPTH} deep were NOT fetched: {dest.name}/")
+            return
         while url:
             r = get(url, params=params, timeout=60)
             r.raise_for_status()
@@ -139,17 +145,53 @@ class OSFFetcher:
                     dl = (item.get("links") or {}).get("download")
                     if dl:
                         md5 = ((attr.get("extra") or {}).get("hashes") or {}).get("md5")
-                        ok, note = download(dl, safe_join(dest, name),
-                                            expected_md5=md5, params=params, restrict_public=True)
-                        record_download(stats, ok, note, bool(md5))
-                        count += 1 if ok else 0
-                        if not ok:
-                            warnings.append(f"{name}: {note}")
+                        jobs.append((name, dl, safe_join(dest, name),
+                                     {"expected_md5": md5, "params": params}))
                 elif kind == "folder":
                     sub = (((item.get("relationships") or {}).get("files") or {})
                            .get("links", {}).get("related", {}).get("href"))
                     if sub:
-                        count += self._walk(sub, safe_join(dest, name), params,
-                                            warnings, stats, depth + 1)
+                        self._walk(sub, safe_join(dest, name), params, warnings, jobs, depth + 1)
             url = (body.get("links") or {}).get("next")
-        return count
+
+    def _add_components(self, node_type: str, guid: str, dest: Path, params: dict,
+                        warnings: list[str], jobs: list[tuple[str, str, Path, dict]]) -> None:
+        """The files of the project's components, each in a folder of its title. A
+        project often keeps only a README at the top and its data and analysis in
+        components; they were left out, and nothing said so."""
+        queue, seen, fetched, skipped = [(guid, dest)], {guid}, [], 0
+        while queue:
+            parent, folder = queue.pop(0)
+            url = f"{_API}/{node_type}/{parent}/children/"
+            try:
+                while url:
+                    r = get(url, params=params, timeout=60)
+                    r.raise_for_status()
+                    body = r.json()
+                    for item in body.get("data") or []:
+                        child = str(item.get("id") or "")
+                        if not child or child in seen:
+                            continue
+                        seen.add(child)
+                        if len(fetched) >= _MAX_COMPONENTS:
+                            skipped += 1
+                            continue
+                        title = str((item.get("attributes") or {}).get("title") or child)
+                        name = re.sub(r"[^\w .()-]+", "_", title).strip(" .")[:80] or child
+                        sub = safe_join(folder, name)
+                        if sub.exists() or any(sub == q for _, q in queue):
+                            sub = safe_join(folder, f"{name} ({child})")
+                        self._walk(f"{_API}/{node_type}/{child}/files/osfstorage/", sub, params,
+                                   warnings, jobs)
+                        fetched.append(child)
+                        queue.append((child, sub))
+                    url = (body.get("links") or {}).get("next")
+            except Exception as e:
+                warnings.append(f"the components of osf.io/{parent} could not be listed or read in full "
+                                f"({type(e).__name__}); files in them may be missing")
+        if fetched:
+            warnings.append(f"{len(fetched)} OSF component(s) of the project were fetched too, each into "
+                            "a folder of its title")
+        if skipped:
+            warnings.append(f"at least {skipped} further OSF component(s) were NOT fetched "
+                            f"(limit {_MAX_COMPONENTS})")

@@ -110,7 +110,7 @@ def test_dry_run_and_budget_and_comparison_are_rendered_in_both_formats():
     assert "**Dry run**" in md
     assert "memory cap (8g)" in md
     assert "## Regenerated outputs vs the committed ones" in md
-    assert "out/b&#124;x.csv" in md                     # a pipe cannot break the table
+    assert "out/b\\|x.csv" in md                     # a pipe cannot break the table
     assert "1 more file(s) past the per-run file cap" in md
     page = html.render(r)
     assert "Dry run" in page and "Regenerated outputs" in page and "memory cap (8g)" in page

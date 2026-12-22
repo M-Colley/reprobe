@@ -439,6 +439,12 @@ def _tail(log_path: Optional[str], n: int = 40) -> str:
     lines = data.decode("utf-8", errors="replace").splitlines()
     if size > _TAIL_CAP_BYTES and lines:
         lines = lines[1:]          # drop the first, probably-partial, line
+    elif lines and lines[0].startswith("$ docker "):
+        # The harness's own command line: a silent step has an empty tail, and the
+        # command is no output of the author's code for the LLM to diagnose.
+        lines = lines[1:]
+        while lines and not lines[0].strip():
+            lines = lines[1:]
     return "\n".join(lines[-n:])
 
 

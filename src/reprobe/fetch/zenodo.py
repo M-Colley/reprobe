@@ -12,10 +12,10 @@ from .base import (
     FetchError,
     checksum_verdict,
     download,
+    download_all,
     get,
     maybe_unzip,
     new_checksum_stats,
-    record_download,
     safe_join,
 )
 
@@ -41,10 +41,21 @@ class ZenodoFetcher:
         except Exception as e:
             raise FetchError(f"Zenodo API error: {e}")
 
-        doi = meta.get("doi") or f"10.5281/zenodo.{rec_id}"
+        doi = str(meta.get("doi") or f"10.5281/zenodo.{rec_id}")
         files = meta.get("files", []) or []
         warnings = []
+        pin = Pin(kind="version_doi", value=doi)
+        if not files:
+            access = str((meta.get("metadata") or {}).get("access_right") or "")
+            warnings.append(f"Zenodo record {rec_id} offers no files to download"
+                            + (f" (access: {access})" if access and access != "open" else "")
+                            + "; nothing was fetched")
+            pin = Pin(kind="none", value=f"zenodo.org/records/{rec_id}")
+        elif not doi.lower().startswith("10.5281/zenodo."):
+            warnings.append(f"the record's DOI {doi} was not minted by Zenodo: it may name the "
+                            f"publication, not these files (zenodo.org/records/{rec_id})")
         stats = new_checksum_stats()
+        jobs = []
         for f in files:
             url = (f.get("links") or {}).get("self") or (f.get("links") or {}).get("download")
             key = f.get("key") or f.get("filename") or "file"
@@ -52,10 +63,8 @@ class ZenodoFetcher:
             if not url:
                 warnings.append(f"no download link for {key}")
                 continue
-            ok, note = download(url, safe_join(dest, key), expected_md5=md5, restrict_public=True)
-            record_download(stats, ok, note, bool(md5))
-            if not ok:
-                warnings.append(f"{key}: {note}")
+            jobs.append((key, url, safe_join(dest, key), {"expected_md5": md5}))
+        download_all(download, jobs, stats, warnings)
         verified = checksum_verdict(stats, warnings) if files else False
 
         # auto-unzip a single archive for convenience — through the shared helper,
@@ -64,7 +73,7 @@ class ZenodoFetcher:
 
         return FetchResult(
             input=ref, resolved_type="zenodo", src_dir=str(dest),
-            pin=Pin(kind="version_doi", value=doi),
+            pin=pin,
             fetch_layer="zenodo-api", checksum_verified=verified,
             warnings=warnings,
             metadata={"record_id": rec_id, "title": meta.get("metadata", {}).get("title"),

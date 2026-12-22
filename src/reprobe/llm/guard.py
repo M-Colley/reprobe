@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 _SUSPICIOUS = re.compile(
-    r"(?:\$\(|`|;\s*rm\s|--privileged|/var/run/docker\.sock|curl\s|wget\s|nc\s|bash\s+-c|os\.system|subprocess|<\s*script)",
+    r"(?:\$\(|`|;\s*rm\s|--privileged|/var/run/docker\.sock|\b(?:curl|wget|nc)\s|bash\s+-c|os\.system|subprocess|<\s*script)",
     re.I,
 )
 

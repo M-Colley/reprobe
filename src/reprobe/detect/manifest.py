@@ -22,6 +22,7 @@ from typing import Any, Optional
 import yaml
 
 from ..models import DetectResult, RunStep
+from ..textio import YAML_ERRORS
 
 # `.reprobe.yaml` is accepted because the harness's own report tells authors to
 # write one ("declare `steps:` in .reprobe.yaml"); reading only autoui-repro.yml
@@ -100,6 +101,9 @@ def _steps_from_autoui(data: dict[str, Any]) -> list[RunStep]:
                                      expected_outputs=own if own is not None else expected,
                                      outputs_inherited=own is None and bool(expected),
                                      description=raw.get("description")))
+    for s in steps:
+        # Written on Windows: the container would read `scripts\\a.py` as one name.
+        s.target = s.target.replace("\\", "/")
     return _own_outputs_if_single(steps)
 
 
@@ -189,7 +193,7 @@ def load(src_dir: str | Path) -> Optional[tuple[DetectResult, dict[str, Any]]]:
     rel = str(Path(path).name)
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace")) or {}
-    except yaml.YAMLError as e:
+    except YAML_ERRORS as e:
         return _invalid(rel, _shorten(f"YAML parse error: {e}"))
     if not isinstance(data, dict):
         return _invalid(rel, "top level must be a mapping")

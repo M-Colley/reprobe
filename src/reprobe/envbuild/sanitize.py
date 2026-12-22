@@ -27,6 +27,8 @@ from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 
+from ..textio import text_encoding
+
 #: Content larger than this is not embedded in a command line (the kernel caps one
 #: argument at 128 KiB; base64 adds a third).
 MAX_EMBED_BYTES = 64 * 1024
@@ -63,7 +65,8 @@ def read_dep_file(path: Path) -> str:
     before reading, since the parse is what costs host time and memory."""
     if path.stat().st_size > MAX_DEP_FILE_BYTES:
         raise OSError(f"{path.name} is larger than {MAX_DEP_FILE_BYTES // (1024 * 1024)} MB")
-    return path.read_text(encoding="utf-8", errors="replace")
+    data = path.read_bytes()
+    return data.decode(text_encoding(data), errors="replace").replace("\r\n", "\n")
 
 
 def embed_file_command(content: str, dest: str) -> str:
@@ -101,6 +104,8 @@ def _logical_lines(text: str) -> list[str]:
 
 
 def _inside(root: Path, p: Path) -> bool:
+    if "\0" in str(p):         # Python < 3.14 raised ValueError from resolve(); 3.14 does not
+        return False
     try:
         return not p.is_symlink() and p.resolve().is_relative_to(root.resolve())
     except (OSError, RuntimeError, ValueError):     # ValueError: an embedded NUL in the path
@@ -231,10 +236,12 @@ def _bad_conda_spec(spec: str, channels: set[str]) -> str | None:
         return "bracket match-spec: can name a channel or URL"
     if "://" in low or low.startswith(("file:", "/", ".", "~")) or low.endswith((".conda", ".tar.bz2")):
         return "URL, path or package archive: not resolved from an allowed channel"
-    if "::" in s:
-        chan = s.split("::", 1)[0].strip().lower()
-        if chan not in channels:
-            return f"names channel {chan!r}, which is not allowed"
+    chan, sep, rest = s.partition("::")
+    # conda reads `channel:namespace:name` too, so no other colon may remain
+    if ":" in (rest if sep else s):
+        return "names a channel or namespace that is not allowed"
+    if sep and chan.strip().lower() not in channels:
+        return f"names channel {chan.strip().lower()!r}, which is not allowed"
     return None
 
 

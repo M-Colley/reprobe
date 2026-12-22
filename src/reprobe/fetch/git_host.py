@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from ..models import FetchResult, Pin
 from .base import (
@@ -192,11 +192,11 @@ def normalize_browser_url(ref: str, hosts: tuple[str, ...] = _HOSTS) -> tuple[st
     base = f"{p.scheme}://{p.netloc}"
     if "/-/" in path:                                   # GitLab browser URLs
         repo, _, rest = path.partition("/-/")
-        return f"{base}/{repo}", _ref_from_segments(rest.split("/"))
+        return f"{base}/{repo}", (_ref_candidates(rest.split("/"), gitlab=True) or [None])[-1]
     segs = [s for s in path.split("/") if s]
     if len(segs) < 2:
         return ref, None                                # not a repo path; let git report it
-    want = _ref_from_segments(segs[2:])
+    want = (_ref_candidates(segs[2:]) or [None])[-1]
     if "gitlab" in host and want is None:
         return f"{base}/{path}", None                   # nested group, no /-/ marker
     return f"{base}/{'/'.join(segs[:2])}", want
@@ -244,13 +244,53 @@ def _reject_unsafe_ref(want_ref: str) -> None:
         raise FetchError(f"refusing git checkout ref that looks like an option: {want_ref!r}")
 
 
-def _ref_from_segments(segs: list[str]) -> str | None:
-    if not segs:
-        return None
-    if segs[0] in ("tree", "blob", "commit", "raw", "tags") and len(segs) > 1:
-        return segs[1]
-    if segs[0] == "releases" and len(segs) > 2 and segs[1] == "tag":
-        return segs[2]
+_ARCHIVE_SUFFIX = re.compile(r"\.(?:zip|tar|tar\.gz|tar\.bz2|tgz)$", re.I)
+
+
+def _ref_candidates(segs: list[str], gitlab: bool = False) -> list[str]:
+    """The refs the path after ``owner/repo`` can mean, longest first. A branch name
+    may hold a slash (``tree/release/v1``), and only the repository knows where the
+    name ends and a file path begins."""
+    kind, parts = (segs[0], [unquote(s) for s in segs[1:]]) if segs else ("", [])
+    if kind == "releases" and len(parts) > 1 and parts[0] in ("tag", "download"):
+        return [parts[1]]
+    if kind == "archive" and parts:
+        parts = parts[:-1] if gitlab and len(parts) > 1 else [*parts[:-1], _ARCHIVE_SUFFIX.sub("", parts[-1])]
+    elif kind not in ("tree", "blob", "commit", "raw", "tags"):
+        return []
+    if len(parts) > 2 and parts[0] == "refs" and parts[1] in ("heads", "tags"):
+        parts = parts[2:]
+    if kind == "archive":
+        return ["/".join(parts)]
+    return ["/".join(parts[:n]) for n in range(min(len(parts), 12), 0, -1)]
+
+
+def _browser_ref_candidates(ref: str) -> list[str]:
+    path = urlparse(ref).path.strip("/")
+    if "/-/" in path:
+        return _ref_candidates(path.partition("/-/")[2].split("/"), gitlab=True)
+    return _ref_candidates([s for s in path.split("/") if s][2:])
+
+
+def names_one_file(ref: str) -> bool:
+    """Whether a git-host URL is a download of one file (a release asset, a source
+    archive, a raw file) and not a page of the repository. As a data source it is
+    that file; cloning the repository fetched something else and reported success."""
+    if not ref.startswith(("http://", "https://")):
+        return False
+    path = urlparse(ref).path
+    return bool(re.search(r"/releases/download/[^/]+/[^/]+|/(?:-/)?archive/.+|/(?:-/)?raw/[^/]+/.+", path))
+
+
+def _resolve_commit(dest: Path, candidates: list[str]) -> tuple[str, str] | None:
+    """``(ref, commit)`` for the first candidate the clone knows. `git checkout
+    <name>` is no substitute: with a folder of that name it restores the folder,
+    exits 0 and leaves another commit checked out."""
+    for ref in candidates:
+        for name in (ref, f"refs/remotes/origin/{ref}"):
+            r = run_git(["rev-parse", "--verify", "--quiet", "--end-of-options", f"{name}^{{commit}}"], cwd=dest)
+            if r.returncode == 0 and r.stdout.strip():
+                return ref, r.stdout.strip()
     return None
 
 
@@ -276,7 +316,9 @@ class GitHostFetcher:
         # only treat trailing @ref as a pin when it's not part of an scp-like git@ URL
         if m and not ref.startswith("git@") and "/" not in (m.group(2) or ""):
             url, want_ref = m.group(1), m.group(2)
+        page = url
         url, browser_ref = normalize_browser_url(url, self.hosts)
+        candidates = [want_ref] if want_ref else _browser_ref_candidates(page) if browser_ref else []
         want_ref = want_ref or browser_ref
 
         # Validate BEFORE touching git: the ref is untrusted submitter input.
@@ -296,7 +338,12 @@ class GitHostFetcher:
             # Watched like the clone: the ref is the submitter's choice, and a tree
             # that points one compressible blob at many paths is small in the pack
             # and far larger once written out.
-            co = run_git(["checkout", "--quiet", want_ref], cwd=dest,
+            found = _resolve_commit(dest, candidates)
+            if found is None:
+                raise FetchError(f"git checkout {want_ref} failed: the repository has no branch, tag or "
+                                 f"commit of that name")
+            want_ref, commit = found
+            co = run_git(["checkout", "--quiet", "--detach", commit, "--"], cwd=dest,
                          watch=dest, max_bytes=_MAX_CLONE_BYTES)
             if co.returncode != 0:
                 raise FetchError(f"git checkout {want_ref} failed: {co.stderr.strip()[:200]}")

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import re
 import sys
@@ -18,6 +19,7 @@ from typing import Any, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 # Windows consoles default to cp1252 and crash on non-Latin-1 glyphs when output
@@ -29,7 +31,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 from . import __version__
-from .config import installed_non_editably, load_config
+from .config import Config, installed_non_editably, load_config
 from .docker_exec import docker_available, image_present, run_container
 from .models import ContainerSpec
 from .orchestrator import Orchestrator, fresh_dir, run_options, submission_id
@@ -38,8 +40,15 @@ app = typer.Typer(add_completion=False, help="Reusable artifact-reproducibility 
 console = Console()
 
 
+def _config(config_dir: Optional[str]) -> Config:
+    try:
+        return load_config(config_dir)
+    except FileNotFoundError as e:
+        raise typer.BadParameter(f"{e}; see `reprobe doctor`") from e
+
+
 def _orch(workroot: str, config_dir: Optional[str]) -> Orchestrator:
-    return Orchestrator(config=load_config(config_dir), workroot=workroot)
+    return Orchestrator(config=_config(config_dir), workroot=workroot)
 
 
 @app.command()
@@ -147,28 +156,29 @@ def detect(
     fr = fetch_ref(ref, srcdir)
     # Detection must see the same tree `run` would build, or the preview shows a
     # different artifact from the one that gets checked.
-    for i, spec in enumerate(list(data or []) + declared_data_sources(srcdir)):
+    for i, (spec, untrusted) in enumerate([(d, False) for d in data or []]
+                                              + [(d, True) for d in declared_data_sources(srcdir)]):
         url, into = parse_ref(str(spec))
         stage = fresh_dir(work, work / f"data{i:02d}", f"data{i:02d}")
         try:
-            dfr = fetch_data_source(url, stage)
+            dfr = fetch_data_source(url, stage, untrusted=untrusted)
             copied, collisions = merge_into(stage, srcdir, into)
-            console.print(f"[bold]data source[/bold]: {url} → {into or '.'} · "
+            console.print(f"[bold]data source[/bold]: {escape(url)} → {escape(into or '.')} · "
                           f"{dfr.resolved_type} · {len(copied)} file(s)"
                           + (f" · [yellow]{len(collisions)} not overwritten[/yellow]"
                              if collisions else ""))
         except FetchError as e:
-            console.print(f"[red]data source failed[/red]: {url} — {e}")
+            console.print(f"[red]data source failed[/red]: {escape(url)} — {escape(str(e))}")
         finally:
             shutil.rmtree(stage, ignore_errors=True)
-    cfg = load_config(config_dir)
+    cfg = _config(config_dir)
     from .llm import from_config as llm_from_config
     client = None if no_llm else llm_from_config(cfg.llm)
     if client is not None and not client.available():
         client = None
     res, _meta = detect_artifacts(srcdir, use_llm=not no_llm, llm_client=client)
 
-    console.print(f"[bold]source[/bold]: {fr.resolved_type} · pin {fr.pin.kind}:{fr.pin.value[:50]}")
+    console.print(f"[bold]source[/bold]: {fr.resolved_type} · pin {escape(f'{fr.pin.kind}:{fr.pin.value[:50]}')}")
     console.print(f"[bold]artifact types[/bold]: {', '.join(res.artifact_types) or '(none)'}")
     if res.inventory:
         console.print("[bold]non-code files[/bold]: "
@@ -176,10 +186,10 @@ def detect(
     console.print(f"[bold]run plan source[/bold]: {res.run_plan_source}")
     t = Table("order", "runner", "target", "expected outputs")
     for i, s in enumerate(res.steps, 1):
-        t.add_row(str(i), s.runner, s.target, ", ".join(s.expected_outputs) or "—")
+        t.add_row(str(i), escape(s.runner), escape(s.target), escape(", ".join(s.expected_outputs)) or "—")
     console.print(t)
     for n in res.notes:
-        console.print(f"  - {n}")
+        console.print(f"  - {escape(n)}")
 
 
 @app.command()
@@ -189,7 +199,7 @@ def pull(
     """Pull the pinned base images + smoke image — one-command bootstrap on a
     new machine. The CI controller image is intentionally excluded (build it
     with `bash images/build-images.sh controller`; it is not published)."""
-    cfg = load_config(config_dir)
+    cfg = _config(config_dir)
     if not docker_available():
         console.print("[red]docker is not available[/red] — install/start Docker first "
                       "(Windows: Docker Desktop needs WSL 2 or admin-enabled Hyper-V; Linux: "
@@ -273,7 +283,7 @@ def batch(
     reports = []
     for row in refs:
         ref, data = row["url"], row["data"]
-        console.print(f"[cyan]>[/cyan] {ref}" + (f"  [dim]+{len(data)} deposit(s)[/dim]" if data else ""))
+        console.print(f"[cyan]>[/cyan] {escape(ref)}" + (f"  [dim]+{len(data)} deposit(s)[/dim]" if data else ""))
         sid = submission_id(ref)
         expected = {
             "harness_version": f"reprobe {_v}",
@@ -295,7 +305,7 @@ def batch(
                                reuse_downloads=reuse_downloads, data_sources=data,
                                assisted=assisted)
             except Exception as e:  # one bad submission must never abort the season
-                console.print(f"[red]  harness error[/red]: {type(e).__name__}: {e}")
+                console.print(f"[red]  harness error[/red]: {type(e).__name__}: {escape(str(e))}")
                 rep = Report(submission_id=sid, harness_version=f"reprobe {_v}",
                              timestamp="", source={"input": ref, "error": f"{type(e).__name__}: {e}"},
                              verdict={"overall": "infra-error", "human_review_required": True,
@@ -329,7 +339,7 @@ def doctor(
     """Self-check: config, Docker, base images, Ollama, sandbox flags."""
     import shutil as _shutil
 
-    cfg = load_config(config_dir)
+    cfg = load_config(config_dir, strict=False)
     ok = True
     t = Table("check", "status", "detail")
 
@@ -352,6 +362,9 @@ def doctor(
             detail += "; pass --config-dir or set REPROBE_CONFIG_DIR"
     t.add_row("config dir", "ok" if cfg_dir_ok else "FAIL", detail)
     t.add_row("pins.yaml", "ok" if cfg.pins else "FAIL", f"year={cfg.pins.get('year')}")
+    ok &= bool(cfg.pins and cfg.limits)
+    t.add_row("limits.yaml", "ok" if cfg.limits else "FAIL",
+              "sandbox limits" if cfg.limits else "missing or empty: runs would have no memory or time cap")
 
     git_ok = _shutil.which("git") is not None
     ok &= git_ok
@@ -490,7 +503,6 @@ def _csv_safe(v) -> str:
 
 def _badges_csv(reports: list[dict]) -> str:
     """Flat per-submission summary for spreadsheet reconciliation (PCS etc.)."""
-    import io
 
     from .report.dashboard import triage_flags
 
@@ -534,10 +546,24 @@ def _read_refs(csv_path: str) -> list[dict[str, Any]]:
     # utf-8-sig strips a leading BOM (Excel / PowerShell CSV exports carry one),
     # which would otherwise break header detection and the 'url' column lookup.
     text = Path(csv_path).read_text(encoding="utf-8-sig")
-    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-    if not lines:                       # empty file must not abort the whole season
+    # A quoted cell can span lines, so blanks and comments are skipped only between
+    # records and a cell keeps its line breaks (they separate two deposits).
+    between = True
+
+    def records():
+        nonlocal between
+        for ln in io.StringIO(text, newline=""):
+            if between and (not ln.strip() or ln.lstrip().startswith("#")):
+                continue
+            between = False
+            yield ln
+
+    rows = []
+    for row in csv.reader(records()):
+        rows.append(row)
+        between = True
+    if not rows:                        # empty file must not abort the whole season
         return []
-    rows = list(csv.reader(lines))
     header = [(c or "").strip().lower() for c in rows[0]]
     if "url" in header:
         i_url = header.index("url")
@@ -648,10 +674,10 @@ def _print_report_summary(report, outdir: Path) -> None:
     console.print(f"[bold]Available[/bold]: {acm.get('available')}   "
                   f"[bold]Functional[/bold]: {acm.get('functional')}")
     for n in acm.get("notes", []):
-        console.print(f"  [dim]- {n}[/dim]")
+        console.print(f"  [dim]- {escape(n)}[/dim]")
     t = Table("target", "runner", "status", "time")
     for s in report.steps:
-        t.add_row(s.target, s.runner, s.status, f"{s.duration_s}s")
+        t.add_row(escape(s.target), escape(s.runner), s.status, f"{s.duration_s}s")
     if report.steps:
         console.print(t)
     console.print(f"[green]reports[/green]: {outdir / 'report.html'} · {outdir / 'report.md'} · {outdir / 'report.json'}")

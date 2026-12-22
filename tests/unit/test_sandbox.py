@@ -263,6 +263,25 @@ def test_an_oom_event_counts_when_the_flag_was_reset(monkeypatch, tmp_path):
     assert raw.oom_killed is True
 
 
+def test_the_kernels_own_counter_reports_an_oom_docker_missed(monkeypatch, tmp_path):
+    """containerd can lose the OOM event: OOMKilled and the event log both stayed
+    silent in CI (2026-11-22) after a kill at the cap."""
+    _patch_docker(monkeypatch, [], lambda timeout: 137, inspect_out="false",
+                  stdout=f"allocated 112 MiB\n\n{docker_exec.OOM_MARK}\n")
+    monkeypatch.setattr(docker_exec, "_oom_event", lambda name, since: False)
+    assert run_container(_spec(), _limits(), tmp_path / "run.log").oom_killed is True
+
+
+def test_only_bash_commands_run_under_the_oom_watch():
+    script = ["bash", "-c", "python 'a b.py'"]
+    argv = build_argv(ContainerSpec(image="img", command=script), _limits(), container_name="c",
+                      allow_egress=False)
+    assert argv[-3:] == script and argv[argv.index("img") + 1:][:2] == ["bash", "-c"]
+    assert "memory.events" in argv[-5] and argv[-4] == "reprobe"
+    plain = ContainerSpec(image="img", command=["echo"])
+    assert build_argv(plain, _limits(), container_name="c", allow_egress=False)[-2:] == ["img", "echo"]
+
+
 def test_a_plain_sigkill_is_not_an_oom(monkeypatch, tmp_path):
     _patch_docker(monkeypatch, [], lambda timeout: 137, inspect_out="false")
     monkeypatch.setattr(docker_exec, "_oom_event", lambda name, since: False)
