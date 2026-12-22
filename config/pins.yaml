@@ -34,7 +34,10 @@ base_images:
 # after a republish under a new tag an old entry no longer applies, so it can
 # never pin a new tag to old bytes. build-base-images prints these lines after it
 # publishes. A locally built image is not these bytes — remove its entry to use it.
-base_image_digests: {}
+base_image_digests:
+  "ghcr.io/m-colley/reprobe-base-py:2026.7": "sha256:0279a0c15e4f6d9b27697061a9bc80a4898fe98d2021e2180349c879f8ef08b1"
+  "ghcr.io/m-colley/reprobe-base-r:2026.7": "sha256:d58ec273b5165c7b6421023a85d7189caa78b39252acf99501c0a347cef731ba"
+  "ghcr.io/m-colley/reprobe-controller:2026.7": "sha256:f79a2a34fca6da4a360348dc9288045453175f8edb82a0bfdd0445ba2a053763"
 
 llm:
   enabled: true
