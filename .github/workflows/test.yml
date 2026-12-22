@@ -21,12 +21,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.11", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       # The optional extras are installed so their tests run for real in CI: the
       # PDF parser (paper), the Software Heritage verifier (swh) and the Parquet
       # comparison (parquet) are checked
@@ -34,7 +36,24 @@ jobs:
       - name: Install
         run: pip install -e ".[dev,paper,swh,parquet]"
       - name: Test
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto
+
+  # The lower bounds in pyproject.toml are claims too: install exactly those
+  # versions on the oldest Python and run the same suite. (typer>=0.9 and others
+  # were declared for years after the code stopped working with them.)
+  lowest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install uv
+          uv pip install --system --resolution lowest-direct -e ".[dev,paper,swh,parquet]"
+      - name: Test
+        run: python -m pytest -q -n auto
 
   # Separate job, not a step: a lint failure and a test failure are different
   # news, and one must not hide the other behind a single red X.
@@ -44,7 +63,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install
         run: pip install -e ".[dev]"
       - name: Lint
@@ -69,7 +90,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install
         run: pip install -e ".[dev]"
       # Prints client and server versions into the log, and fails here (not
@@ -94,7 +117,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Install
         run: pip install -e ".[dev]"
       - name: Pull the pinned base images

@@ -17,7 +17,7 @@ runs:
   steps:
     - name: Set up Python
       uses: actions/setup-python@v7
-      with: { python-version: "3.13" }
+      with: { python-version: "3.15" }
     - name: Install reprobe
       shell: bash
       # Install from the action's own checkout (repo root is two levels up),

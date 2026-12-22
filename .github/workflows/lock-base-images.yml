@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
-      - run: pip install "conda-lock==4.0.3" pyyaml
+          python-version: "3.15"
+      - run: pip install "conda-lock==4.1.0" pyyaml
       - name: Lock
         env:
           WHICH: ${{ inputs.which }}

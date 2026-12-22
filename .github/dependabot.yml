@@ -1,0 +1,15 @@
+# Monthly, grouped: one pull request per ecosystem. Base-image locks and the Ollama
+# and micromamba pins in config/pins.yaml are not covered; see docs/chair-runbook.md.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: monthly }
+    groups: { python: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directories: ["/", "/deploy/github-action"]
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /images/controller
+    schedule: { interval: monthly }
