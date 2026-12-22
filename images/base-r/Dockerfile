@@ -1,5 +1,5 @@
 # reprobe-base-r — pinned R runtime for author analyses (Rscript, rmarkdown).
-ARG MICROMAMBA_BASE=mambaorg/micromamba:1.5.10-noble
+ARG MICROMAMBA_BASE=mambaorg/micromamba:2.10.0-ubuntu24.04
 FROM ${MICROMAMBA_BASE}
 
 ARG MAMBA_DOCKERFILE_ACTIVATE=1

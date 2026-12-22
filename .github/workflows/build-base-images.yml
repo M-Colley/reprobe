@@ -2,7 +2,7 @@
 # GHCR from the committed conda-lock.yml files, at the tag config/pins.yaml pins.
 #
 # Run by hand (Actions → build-base-images → Run workflow) after bumping
-# `revision` in config/pins.yaml. It refuses to overwrite a tag that already
+# `revision` in config/pins.yaml. Without `publish` it only builds and tests. It refuses to overwrite a tag that already
 # exists: a tag must name one set of bytes forever, or reports that cite it stop
 # meaning one thing.
 #
@@ -27,6 +27,10 @@ on:
         description: "which images: all | py | r | controller"
         default: all
         required: true
+      publish:
+        description: "push to GHCR after the tests; off = build and test only"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,10 +52,11 @@ jobs:
       - name: Tools
         # pyyaml for the script's pins reader. conda-lock is deliberately NOT
         # installed: the build must use the committed lock, not re-solve it.
-        run: pip install pyyaml
+        run: pip install pyyaml -e ".[dev]"
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - name: Log in to GHCR
+        if: inputs.publish
         # GHCR_TOKEN (optional repository secret): a classic token with only
         # write:packages, for packages first pushed from outside Actions whose
         # Actions access does not grant this repository Write. Otherwise the
@@ -89,7 +94,14 @@ jobs:
         run: |
           case "$WHICH" in all|py|r|controller) ;; *) echo "::error::which must be all, py, r or controller"; exit 1;; esac
           bash images/build-images.sh "$WHICH"
+      # The images just built, before anyone can pull them.
+      - name: End-to-end tests in the new images
+        if: inputs.which == 'all'
+        env:
+          REPROBE_REQUIRE_DOCKER: "1"
+        run: python -m pytest -m e2e tests/e2e -v
       - name: Push
+        if: inputs.publish
         env:
           WHICH: ${{ inputs.which }}
           PY_TAG: ${{ steps.tags.outputs.py }}
@@ -100,6 +112,7 @@ jobs:
             docker push "$t"
           done
       - name: Verify the published tags are pullable
+        if: inputs.publish
         env:
           WHICH: ${{ inputs.which }}
           PY_TAG: ${{ steps.tags.outputs.py }}
