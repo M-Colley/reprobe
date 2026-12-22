@@ -2,7 +2,7 @@
 # Mount the host docker socket at runtime; this image NEVER runs author code
 # itself — it spawns sibling sandboxed containers via the host daemon.
 # Needs the repo ROOT as build context: `bash images/build-images.sh controller`.
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git ca-certificates curl docker.io \
