@@ -59,6 +59,10 @@ Regression tests are in `tests/unit/test_review_2026_12.py` unless named otherwi
   name by name only if that fails. Each name alone could give releases that
   exclude one another (scalingattacks: opencv 4.8 and `numpy==1.16.3`).
 - UTF-16 and byte-order-marked files keep their requirements and first import.
+- `libsndfile` and PortAudio are added to an artifact's own Python environment when
+  it uses `soundfile`, `librosa` or `sounddevice`, and the report says so. Their Linux
+  wheels lack these libraries (`soundfile` before 0.12). SV2TTS failed with "sndfile
+  library not found" once its UTF-16 pins were read (`test_pyversion.py`).
 
 ### Other fixes
 
