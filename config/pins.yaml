@@ -17,16 +17,17 @@ year: 2026
 # papermill for R-kernel notebooks with every package already locked held
 # exactly (images/lock-add.py). Revision 6 adds R 4.4.3 (the same build as
 # base-r's) and rpy2 to base-py, for Python notebooks that drive R, again with
-# every locked package held.
-revision: 6                       # base-image tag becomes "<year>.<revision>"
+# every locked package held. Revision 7 re-solves both locks (R stays
+# 4.4.3, Python 3.13) on micromamba 2.10; the controller moves to Python 3.15.
+revision: 7                       # base-image tag becomes "<year>.<revision>"
 
 base_images:
   # The immutable build base, pinned to its multi-arch index digest (Docker Hub),
   # so a rebuild from the committed locks starts from the same bytes.
-  micromamba_base: "mambaorg/micromamba:1.5.10-noble@sha256:a0a4da2d5315f0d5b9d98196f2e9ecf50152c750bed4023bb127baade7e8faca"
-  python:     "ghcr.io/m-colley/reprobe-base-py:2026.6"   # built by images/build-images.sh
-  r:          "ghcr.io/m-colley/reprobe-base-r:2026.6"
-  controller: "ghcr.io/m-colley/reprobe-controller:2026.6"
+  micromamba_base: "mambaorg/micromamba:2.10.0-ubuntu24.04@sha256:c3897a06f87c1c13f038188b3665a8c4162da62eac5109ae6a939d1e290dcefa"
+  python:     "ghcr.io/m-colley/reprobe-base-py:2026.7"   # built by images/build-images.sh
+  r:          "ghcr.io/m-colley/reprobe-base-r:2026.7"
+  controller: "ghcr.io/m-colley/reprobe-controller:2026.7"
 
 # The bytes each published tag must be. Runs use "<tag>@<digest>", so docker runs
 # exactly these images even if a tag were ever overwritten. Keyed by the FULL tag:
@@ -34,9 +35,9 @@ base_images:
 # never pin a new tag to old bytes. build-base-images prints these lines after it
 # publishes. A locally built image is not these bytes — remove its entry to use it.
 base_image_digests:
-  "ghcr.io/m-colley/reprobe-base-py:2026.6": "sha256:676fe8308a289a7509c7537a1cec24dbc97c4c5902e6848e31b850a2b918e64a"
-  "ghcr.io/m-colley/reprobe-base-r:2026.6": "sha256:df1b06de758baf70b6b82aac391a210dc756485b0d75b47c2a27332086a25cc8"
-  "ghcr.io/m-colley/reprobe-controller:2026.6": "sha256:aaab80791a898bc988e1b93b398584e8ceca1b86790d0cc2bc12fbbc2b5b6e22"
+  "ghcr.io/m-colley/reprobe-base-py:2026.7": "sha256:0279a0c15e4f6d9b27697061a9bc80a4898fe98d2021e2180349c879f8ef08b1"
+  "ghcr.io/m-colley/reprobe-base-r:2026.7": "sha256:d58ec273b5165c7b6421023a85d7189caa78b39252acf99501c0a347cef731ba"
+  "ghcr.io/m-colley/reprobe-controller:2026.7": "sha256:f79a2a34fca6da4a360348dc9288045453175f8edb82a0bfdd0445ba2a053763"
 
 llm:
   enabled: true
@@ -76,7 +77,7 @@ r:
   # if that image moves to a new Ubuntu, move this with it. A package with no
   # binary for the platform still falls back to source, so this is a speed
   # change, not a coverage one.
-  cran_snapshot: "https://packagemanager.posit.co/cran/__linux__/noble/2026-07-23"
+  cran_snapshot: "https://packagemanager.posit.co/cran/__linux__/noble/2026-12-18"
 
 install:
   # Conda channels an artifact's environment.yml may use. Any other channel is

@@ -84,6 +84,14 @@ Regression tests are in `tests/unit/test_review_2026_12.py` unless named otherwi
 - The LLM is pinned by digest (`llm.model_digest`) and runs with a fixed seed and
   an 8,192-token context. A report made with other weights carries a warning.
 - Dependabot opens monthly pull requests.
+- **Base images 2026.7**: both locks re-solved (numpy 2.5.5, pandas 3.1.2,
+  scikit-learn 1.10, pytorch 2.15; Python stays 3.13, R stays 4.4.3), micromamba
+  1.5.10 to 2.10.0, controller on Python 3.15, CRAN snapshot 2026-12-18.
+- `build-images.sh` builds from the committed locks. It re-solved them with
+  conda-lock's default profile, which claims a CUDA GPU and changed the packages.
+  `lock-add.py --refresh` re-solves everything for the real platform.
+- `build-base-images` runs the end-to-end tests in the new images before it pushes,
+  and pushes only with `publish`.
 - The pipreqs table is refreshed with `python -m reprobe.detect.vendor_pipreqs`. The
   script lists the 26 names in it that PyPI does not have; they are never requested.
 

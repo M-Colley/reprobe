@@ -28,12 +28,15 @@ check**. Everything else is fixed.
    > report re-runs years later — its recorded digest no longer exists.
 
    ```bash
-   bash images/build-images.sh        # re-solves conda-lock, rebuilds, tags 2027.x
+   pip install conda-lock
+   python images/lock-add.py images/base-py --refresh   # newest versions; same for base-r
+   bash images/build-images.sh        # builds from the committed locks, tags 2027.x
    ```
-   `pip install conda-lock` first, then **commit the regenerated
-   `images/base-*/conda-lock.yml`**. That lock makes the base reproducible from
-   source. The `build-base-images` workflow builds from the committed locks,
-   publishes to GHCR and prints the `base_image_digests` lines for `pins.yaml`.
+   **Commit the regenerated `images/base-*/conda-lock.yml`**. That lock makes the
+   base reproducible from source. The `build-base-images` workflow builds from the
+   committed locks and runs the end-to-end tests in the new images. With `publish`
+   it also pushes them to GHCR and prints the `base_image_digests` lines for
+   `pins.yaml`.
    On a machine that only *consumes* already-published images (a fresh laptop,
    a helper's PC), skip the build: `reprobe pull` fetches the pinned base
    images and the smoke image in one command. That machine still needs a

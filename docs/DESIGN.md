@@ -144,7 +144,7 @@ The report always records `env_provenance` so reviewers know whether the environ
 ### Base image sketch (`images/base-py/Dockerfile`)
 
 ```dockerfile
-FROM mambaorg/micromamba:1.5.10-noble@sha256:<pinned>   # digest in pins.yaml
+FROM mambaorg/micromamba:2.10.0-ubuntu24.04@sha256:<pinned>   # digest in pins.yaml
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 COPY --chown=$MAMBA_USER:$MAMBA_USER env.yaml conda-lock.yml /tmp/
 RUN micromamba install -y -n base -f /tmp/conda-lock.yml && micromamba clean -ay
@@ -401,7 +401,7 @@ Stance, stated plainly in `docs/badges.md`: **the harness grants Available, prop
 
 **What changes per year (in likelihood order):**
 1. **`config/pins.yaml`** — the one file. Bump: `base_images.python` / `base_images.r` (`2027.1`), the `base_images.micromamba_base` digest, `llm.ollama_image`, `llm.model` (`gemma4:e4b`), `tools.repo2docker`, and the `unity` block (`image_repo`, `default_image_version`, `known_tags`).
-2. **Rebuild base images** whenever the `base_images.*` tags changed (edit `images/base-*/env.yaml` only if the science stack moved): run `images/build-images.sh` manually (re-solves `conda-lock.yml`, rebuilds, tags `2027.x`). There is no CI image-build workflow yet.
+2. **Rebuild base images** whenever the `base_images.*` tags changed (edit `images/base-*/env.yaml` only if the science stack moved): re-solve the locks with `python images/lock-add.py images/base-py --refresh`, commit them, and run the `build-base-images` workflow (builds, tests, and with `publish` pushes the `2027.x` tags).
 3. **Refresh the `unityci/editor` tag map** — the one list that genuinely ages. `reprobe unity-refresh` (Phase 3, not yet implemented — skip until then) will query Docker Hub and update the digest-pinned tag map for the chair to review and commit.
 4. **`config/badges.yaml` / `config/limits.yaml`** — if ACM thresholds or policy (timeouts, caps, default tiers) change.
 5. **Secrets** for the year (Unity seat / Licensing Server endpoint; archive tokens) via env — never committed.

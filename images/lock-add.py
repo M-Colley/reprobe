@@ -1,19 +1,20 @@
-"""Add packages to a base image's conda-lock.yml without moving anything locked.
+"""Solve a base image's conda-lock.yml for the platform the image really is.
 
-    python images/lock-add.py images/base-r
+    python images/lock-add.py images/base-r             # add packages, move nothing
+    python images/lock-add.py images/base-r --refresh   # re-solve everything
 
 Every package already in the lock is pinned to its exact version AND build;
 whatever env.yaml declares that the lock lacks is solved on top. The result is
 the old environment plus the new packages (and only the dependencies they bring),
 so reports made on the previous revision stay comparable with the next one.
 
-A plain `conda-lock lock -f env.yaml` re-solves EVERYTHING when env.yaml gains a
-package (its `--update` only moves packages that are already locked), which
-would move the whole stack to whatever is newest on the day. Use that, on
-purpose, when the stack is meant to move; use this when it is not.
+`--refresh` moves the whole stack to the newest versions env.yaml allows, for the
+yearly upgrade. Do not run a plain `conda-lock lock` for that: its default profile
+claims a CUDA GPU, which put cudatoolkit into base-py and took catboost back from
+1.2.10 to 1.2.8.
 
-Needs conda-lock on PATH. Refuses to write a lock in which any previously locked
-package changed version or build.
+Needs conda-lock on PATH. Without `--refresh` it refuses to write a lock in which
+any previously locked package changed version or build.
 """
 
 from __future__ import annotations
@@ -42,6 +43,34 @@ def _declared_name(dep: str) -> str:
     return re.split(r"[=<>!~ ]", dep, maxsplit=1)[0].strip().lower()
 
 
+def _solve(spec: Path, out: Path) -> dict:
+    """Solve for Ubuntu 24.04 (glibc 2.39) without a GPU. conda-lock's default
+    profile claims CUDA 11.4 (the locked cuda-version 12.9 then "conflicts") and
+    glibc 2.17 (older than some locked packages need)."""
+    vps = out.with_name("virtual-packages.yml")
+    vps.write_text(yaml.safe_dump({"subdirs": {"linux-64": {"packages": {
+        "__glibc": "2.39", "__linux": "6.8", "__unix": "0"}}}}), encoding="utf-8")
+    subprocess.run(["conda-lock", "lock", "-f", str(spec), "-p", "linux-64",
+                    "--virtual-package-spec", str(vps), "--lockfile", str(out)], check=True)
+    return yaml.safe_load(out.read_text(encoding="utf-8"))
+
+
+def refresh(image_dir: str) -> None:
+    d = Path(image_dir)
+    old = {p["name"]: p["version"] for p in yaml.safe_load(
+        (d / "conda-lock.yml").read_text(encoding="utf-8"))["package"]}
+    with tempfile.TemporaryDirectory() as tmp:
+        spec, out = Path(tmp) / "env.yaml", Path(tmp) / "conda-lock.yml"
+        shutil.copyfile(d / "env.yaml", spec)
+        got = {p["name"]: p["version"] for p in _solve(spec, out)["package"]}
+        shutil.copyfile(out, d / "conda-lock.yml")
+    env = yaml.safe_load((d / "env.yaml").read_text(encoding="utf-8"))
+    print(f"{len(got)} packages (was {len(old)}); declared packages that moved:")
+    for n in sorted(_declared_name(x) for x in env["dependencies"] if isinstance(x, str)):
+        if old.get(n) != got.get(n):
+            print(f"  {n} {old.get(n)} -> {got.get(n)}")
+
+
 def main(image_dir: str) -> None:
     d = Path(image_dir)
     env = yaml.safe_load((d / "env.yaml").read_text(encoding="utf-8"))
@@ -62,17 +91,7 @@ def main(image_dir: str) -> None:
                                         "channels": env["channels"],
                                         "dependencies": pins + new}), encoding="utf-8")
         out = Path(tmp) / "conda-lock.yml"
-        # Solve for the machine the image really is — Ubuntu 24.04 (glibc 2.39),
-        # no GPU — not conda-lock's default profile, which claims CUDA 11.4 (the
-        # locked cuda-version 12.9 then "conflicts") and glibc 2.17 (older than
-        # some locked packages need).
-        vps = Path(tmp) / "virtual-packages.yml"
-        vps.write_text(yaml.safe_dump({"subdirs": {"linux-64": {"packages": {
-            "__glibc": "2.39", "__linux": "6.8", "__unix": "0"}}}}), encoding="utf-8")
-        subprocess.run(["conda-lock", "lock", "-f", str(spec), "-p", "linux-64",
-                        "--virtual-package-spec", str(vps), "--lockfile", str(out)], check=True)
-        result = yaml.safe_load(out.read_text(encoding="utf-8"))
-        got = {p["name"]: p for p in result["package"]}
+        got = {p["name"]: p for p in _solve(spec, out)["package"]}
         moved = [f"{n}: {p['version']}={_build(p)} -> "
                  + (f"{got[n]['version']}={_build(got[n])}" if n in got else "REMOVED")
                  for n, p in old.items()
@@ -87,6 +106,9 @@ def main(image_dir: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 3 and sys.argv[2] == "--refresh":
+        refresh(sys.argv[1])
+    elif len(sys.argv) == 2:
+        main(sys.argv[1])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1])

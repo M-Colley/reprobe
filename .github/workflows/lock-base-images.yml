@@ -10,6 +10,10 @@ on:
       which:
         description: "which image: py | r"
         required: true
+      refresh:
+        description: "re-solve everything instead of holding what is locked"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,9 +31,10 @@ jobs:
       - name: Lock
         env:
           WHICH: ${{ inputs.which }}
+          REFRESH: ${{ inputs.refresh && '--refresh' || '' }}
         run: |
           case "$WHICH" in py|r) ;; *) echo "::error::which must be py or r"; exit 1;; esac
-          python images/lock-add.py "images/base-$WHICH"
+          python images/lock-add.py "images/base-$WHICH" $REFRESH
       - uses: actions/upload-artifact@v7
         with:
           name: conda-lock-base-${{ inputs.which }}
