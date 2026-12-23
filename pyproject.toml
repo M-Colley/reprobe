@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -15,40 +15,40 @@ authors = [{ name = "AutoUI Open Data" }]
 # Lower bounds are versions the suite passes on: the `lowest` job in
 # .github/workflows/test.yml installs exactly these.
 dependencies = [
-    "pydantic>=2.12",
-    "pyyaml>=6.0.2",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.5",
     "jinja2>=3.1.6",
-    "requests>=2.32.4",
-    "typer>=0.16",
-    "rich>=14.0",
-    "jsonschema>=4.23",
+    "requests>=2.34.2",
+    "typer>=0.29.5",
+    "rich>=15.0.0",
+    "jsonschema>=4.26.0",
     # Parses the artifact's requirements.txt (PEP 508) so the install phase can drop
     # editable/VCS/URL lines instead of a hand-written regex deciding what is safe.
-    "packaging>=25.0",
+    "packaging>=26.4",
     # Standard-library modules of every Python 3 version (detect/signatures.py).
-    "stdlib-list>=0.11",
+    "stdlib-list>=0.12.0",
     # Comparing regenerated outputs against the committed ones (compare.py):
     # tolerance-aware tabular comparison is what pandas/numpy exist for.
-    "pandas>=2.3",
-    "numpy>=2.0",
+    "pandas>=3.1.2",
+    "numpy>=2.4.6",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.0.3", "pytest-xdist>=3.8", "ruff>=0.15"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.8"]
 # Text extraction from a paper PDF committed in a repo, for the advisory
 # results-vs-paper comparison. Optional: without it the DOI path still works and
 # the report says the PDF was not read (never that it matched).
 # A recent pypdf: releases before 6.14 have 2026 advisories for infinite loops and
 # memory exhaustion on crafted PDFs. Parsing also runs in a time-boxed child
 # process (paper.pdf_text), so a future one costs a warning, not a batch.
-paper = ["pypdf>=7.4"]
+paper = ["pypdf>=7.4.2"]
 # Verify a Software Heritage deposit: re-hash the fetched tree with the reference
 # implementation and compare it to the SWHID. Without it an SWHID pin is recorded
 # but never counts as checksum-verified, so Available stays a candidate.
-swh = ["swh.model>=8.4"]
+swh = ["swh.model>=8.4.1"]
 # Compare regenerated .parquet outputs. pyarrow before 14.0.1 can run code
 # embedded in an untrusted Parquet file (CVE-2023-47248), and compare.py refuses it.
-parquet = ["pyarrow>=21.0"]
+parquet = ["pyarrow>=26.0.1"]
 
 [project.scripts]
 reprobe = "reprobe.cli:main"
