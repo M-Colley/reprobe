@@ -35,6 +35,7 @@ from __future__ import annotations
 import re
 import shutil
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -680,12 +681,20 @@ def _pyproject_meta(src: Path, rel: str) -> tuple[list[str], Optional[str]]:
     return ([str(d) for d in deps] if isinstance(deps, list) else []), (str(rp) if rp else None)
 
 
-def _python_env_command(version: str, notebooks: bool) -> str:
+#: C libraries that a PyPI package loads and its Linux wheel does not contain, as
+#: conda-forge packages. soundfile bundles libsndfile from 0.12 on; librosa pulls
+#: soundfile in. conda-forge's Python searches its own lib/ in ctypes.util.find_library.
+_SYSTEM_LIBRARIES = {"librosa": "libsndfile", "soundfile": "libsndfile", "sounddevice": "portaudio"}
+
+
+def _python_env_command(version: str, notebooks: bool, libraries: Iterable[str] = ()) -> str:
     """A conda env holding only the chosen Python and pip (plus the notebook
-    executor, as for an environment.yml), for the pinned requirements to go into."""
+    executor, as for an environment.yml, and the C libraries the requirements
+    load), for the pinned requirements to go into."""
     if not re.fullmatch(r"3\.\d{1,2}", version):
         raise ValueError(f"not a Python minor version: {version!r}")
     extra = " papermill ipykernel nbconvert" if notebooks else ""
+    extra += "".join(f" {lib}" for lib in libraries)
     return (f"mkdir -p {INSTALL_HOME} && cd {INSTALL_HOME} && export MAMBA_ROOT_PREFIX={_MAMBA_CACHE} && "
             f"HOME={INSTALL_HOME} micromamba create -y -q -p {CONDA_ENV_PREFIX} -c conda-forge "
             f"python={version} pip{extra}"
@@ -868,7 +877,16 @@ def _install_plan(env: dict[str, Any], src: Path, r_needed: bool,
                                force=bool(as_of), soft=sorted(ip.as_of_pins.items()), as_of=as_of)
         if choice is None:
             return None
-        ip.add(_python_env_command(choice.version, notebooks), DETECTED)
+        names_needed = ({n for n, _ in pins} | {n for n, _ in open_names(lines)}
+                        | {canonicalize_name(d.split("[", 1)[0]) for d in detected_py_packages})
+        users = sorted(names_needed & _SYSTEM_LIBRARIES.keys())
+        libraries = sorted({_SYSTEM_LIBRARIES[n] for n in users})
+        ip.add(_python_env_command(choice.version, notebooks, libraries), DETECTED)
+        if libraries:
+            ip.warnings.append(
+                f"reprobe added the system libraries {', '.join(libraries)} (conda-forge) to the Python "
+                f"environment, because {', '.join(users)} can need them and pip does not install them. "
+                "State them in the artifact's install instructions")
         ip.conda_prefix, ip.python_version, ip.cutoff = CONDA_ENV_PREFIX, choice.version, choice.cutoff
         if as_of:
             ip.cutoff = as_of
