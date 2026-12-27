@@ -5,6 +5,9 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: { interval: monthly }
+    # pyproject.toml has lower bounds only, and the `lowest` CI job tests them. Raise
+    # one when the code needs it, not on each release.
+    versioning-strategy: increase-if-necessary
     groups: { python: { patterns: ["*"] } }
   - package-ecosystem: github-actions
     directories: ["/", "/deploy/github-action"]
