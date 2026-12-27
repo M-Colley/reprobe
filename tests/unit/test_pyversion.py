@@ -213,3 +213,18 @@ def test_an_as_of_environment_gets_a_python_of_its_day(monkeypatch):
     assert pick("2022-09-08T00:00:00Z") == "3.10"
     assert pick("2025-08-22T00:00:00Z") == "3.13"
     assert pyversion.choose_python([], force=True, soft=soft).version == "3.13"
+
+
+@pytest.mark.parametrize("lines,detected,libraries", [
+    (["SoundFile==0.10.3.post1", "sounddevice"], [], ["libsndfile", "portaudio"]),
+    (["scikit-learn==0.23.2"], ["librosa"], ["libsndfile"]),
+    (["scikit-learn==0.23.2"], ["pandas"], []),
+])
+def test_system_libraries_that_wheels_lack_are_added_and_disclosed(tmp_path, monkeypatch, lines, detected,
+                                                                   libraries):
+    """SV2TTS (benchmark row 16): SoundFile 0.10.3 failed with "sndfile library not found"."""
+    monkeypatch.setattr("reprobe.envbuild.base.choose_python", lambda *a, **k: pyversion.Choice("3.9", "test"))
+    ip = _plan(tmp_path, {"requirements.txt": "\n".join(lines), "a.py": ""}, detected_py_packages=detected)
+    create = next(c for c in ip.commands if "micromamba create" in c)
+    assert create.split("python=3.9 pip", 1)[1].split(" && ")[0].split() == libraries
+    assert any("system libraries" in w for w in ip.warnings) == bool(libraries)

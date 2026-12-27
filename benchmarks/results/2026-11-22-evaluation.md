@@ -12,6 +12,20 @@ cap, no GPU. Raw per-artifact verdicts are in the `comparison.csv` of each run f
 | detection fixes | d4fdc68 | 4 | 16 | 16 | 15/52 |
 | as-of install, CPU torch | 9929e71 | 4 | 16 | 16 | 13/52 |
 | as-of install fixed | 7274965 | 5 | 16 | 15 | 16/52 |
+| base images 2026.7 | 92140ab | 4 | 16 | 16 | 15/52 |
+| audio libraries added | 4ebb9ff | 5 | 15 (and 1 not fetched) | 15 | 16/52 |
+
+**Row 16 (SV2TTS), December 2026.** Its pass at 7274965 used the wrong environment.
+`requirements.txt` is UTF-16, reprobe could not read it, and newer packages were
+installed in place of the author's pins. With the pins read, SoundFile 0.10.3 failed with
+"sndfile library not found" on the 2026.6 images (95e16da) and on the 2026.7 images
+(92140ab). The other 35 rows have the verdicts and passed steps of 7274965. bcb45cc adds the
+missing library to the artifact's environment, and row 16 runs with the author's pins
+([run 51288141386](https://github.com/M-Colley/reprobe/actions/runs/51288141386)).
+
+**Row 23 (ICC) at 4ebb9ff.** Zenodo answered HTTP 403 for this record in the full run, in one
+rerun, and on `main` at 3457855. The same address answered 200 from outside GitHub Actions.
+The cause is unknown. The remaining 34 rows match 92140ab.
 
 The detection fixes (up to d4fdc68) removed wrong steps, wrong failures and silent
 omissions (75 to 52 steps: 23 fewer steps that should never have run; 3 more passes)
